@@ -260,7 +260,7 @@ function table(m) {
     if (s.ev.txt) bubble(s.ev.seat, s.ev.txt, s.ev.kind);
     (SFX[s.ev.kind] || SFX.play)();
   }
-  if (!s.over && s.turn === G.me && s.phase !== 'show' && (fresh || old.st.turn !== G.me || old.st.phase === 'show')) splashTurn(fresh ? 2600 : 200);
+  if (!s.over && s.turn === G.me && s.phase !== 'show' && (fresh || old.st.turn !== G.me || old.st.phase === 'show')) cueTurn(fresh ? 2600 : 200);
   draw(!fresh && s.ev?.n !== old.st.ev?.n);
   showOver(fresh);
 }
@@ -343,7 +343,7 @@ function showLog() {
   let last = null;
   openDlg(`<h2>發生了什麼事</h2>${rows.length ? `<ul class="feed all">${[...rows].reverse().map(l => { const head = l.round && l.round !== last ? `<li class="mark">第 ${l.round} 輪</li>` : ''; last = l.round; return head + feedLine(l); }).join('')}</ul>` : '<p>才剛開始，還沒有紀錄。</p>'}<button class="btn main" data-v="ok">關閉</button>`);
 }
-// 大大地提醒輪到你
+// 一輪結束的大字總結
 function splash(html, ms, cls = '') {
   app.querySelectorAll('.splash').forEach(x => x.remove());
   const d = document.createElement('div');
@@ -352,12 +352,13 @@ function splash(html, ms, cls = '') {
   app.append(d);
   setTimeout(() => d.remove(), ms);
 }
-function splashTurn(delay = 200) {
+// 輪到你：響一聲、提示列跳一下。不蓋大字，免得擋住桌面和手牌
+function cueTurn(delay = 200) {
   const seed = G.seed, n = G.st.ev?.n;
   setTimeout(() => {
     if (G?.seed !== seed || G.st.ev?.n !== n || G.st.over || G.st.turn !== G.me) return;
     SFX.turn();
-    splash(`${avatar(G.seats[G.me].av)}<b>輪到你了！</b>`, 1100, 'mine');
+    $('.turn > span')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 2 });
   }, delay);
 }
 function draw(moved) {
@@ -379,8 +380,9 @@ function draw(moved) {
 // 回合提示列：現在輪到誰、在做什麼
 function turnBar(mine) {
   const s = G.st, el = $('.turn'), p = G.seats[s.turn];
-  const doing = isRich() ? { buy: '考慮買店', up: '考慮加蓋', jail: '等著出來' }[s.phase] || '要擲骰子' : { ghost: '抽牌中', memory: '翻牌中', liar: '想要喊多少' }[G.game] || '出牌中';
-  const todo = isRich() ? { buy: '要買這間店嗎？', up: '要加蓋嗎？', jail: '要付錢出來嗎？' }[s.phase] || '輪到你擲骰子！' : G.game === 'uno' && s.pending ? `輪到你！接招或吃 ${s.pending} 張` : { ghost: '輪到你抽牌！', memory: s.open?.length === 1 ? '再翻一張！' : '輪到你翻牌！', liar: s.last ? '要加碼還是抓？' : '輪到你先喊！' }[G.game] || '輪到你出牌！';
+  const again = isRich() && s.phase === 'roll' && s.again;
+  const doing = again ? '擲到同點，再擲一次' : isRich() ? { buy: '考慮買店', up: '考慮加蓋', jail: '等著出來' }[s.phase] || '要擲骰子' : { ghost: '抽牌中', memory: '翻牌中', liar: '想要喊多少' }[G.game] || '出牌中';
+  const todo = again ? '同點，再擲一次！' : isRich() ? { buy: '要買這間店嗎？', up: '要加蓋嗎？', jail: '要付錢出來嗎？' }[s.phase] || '輪到你擲骰子！' : G.game === 'uno' && s.pending ? `輪到你！接招或吃 ${s.pending} 張` : { ghost: '輪到你抽牌！', memory: s.open?.length === 1 ? '再翻一張！' : '輪到你翻牌！', liar: s.last ? '要加碼還是抓？' : '輪到你先喊！' }[G.game] || '輪到你出牌！';
   const quiet = s.over || s.phase === 'show', key = quiet ? '' : `${s.turn}|${mine ? todo : p.name + doing}`;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
@@ -499,7 +501,7 @@ function sorted() {
 function hand(mine) {
   const el = $('.hand'), s = G.st, ids = sorted(), W = el.clientWidth, n = ids.length;
   if (!n && !el.children.length) { el.style.height = 0; return; }
-  const cw = Math.round(Math.max(60, Math.min(G.game === 'big2' ? 96 : 116, W / Math.max(3.8, Math.min(n, 5.3)), innerHeight / (n > 9 ? 8 : 6.6)))), ch = Math.round(cw * 1.44);
+  const cw = Math.round(Math.max(innerHeight < 620 ? 48 : 60, Math.min(G.game === 'big2' ? 96 : 116, W / Math.max(3.8, Math.min(n, 5.3)), innerHeight / (n > 9 ? 8 : 6.6)))), ch = Math.round(cw * 1.44);
   const max = Math.max(4, Math.floor((W - cw) / 31) + 1), rows = Math.max(1, Math.ceil(n / max)), per = Math.ceil(n / rows);
   const stepX = per > 1 ? Math.min(cw * 0.86, (W - cw) / (per - 1)) : 0, stepY = ch * (rows > 2 ? 0.42 : 0.5);
   el.style.height = (n ? ch + stepY * (rows - 1) : 0) + 'px';
@@ -596,7 +598,7 @@ async function richTable(fresh, old) {
   if (isNew) floatMoney(ev.delta);
   const now = G.st;
   if (isNew && ev.recap && !now.over) setTimeout(() => { if (G?.seed === seed && !G.st.over && G.t === 'game') recap(ev.recap); }, 1300);
-  if (!now.over && now.turn === G.me && now.phase !== 'buy' && now.phase !== 'up' && (fresh || (isNew && (old.st.turn !== G.me || ev.path)))) splashTurn(fresh ? 2600 : ev.recap ? 4100 : 1300);
+  if (!now.over && now.turn === G.me && now.phase !== 'buy' && now.phase !== 'up' && (fresh || (isNew && (old.st.turn !== G.me || ev.path)))) cueTurn(fresh ? 2600 : ev.recap ? 4100 : 1300);
   showOver(fresh);
 }
 function floatMoney(delta) {
@@ -641,7 +643,7 @@ function richActs(mine) {
   const s = G.st, i = s.pos[G.me], me$ = s.cash[G.me];
   const two = (yes, no, k1 = 'yes', k2 = 'no', ok = true) => `<button class="btn sm" data-a="rich" data-v="${k2}">${no}</button><button class="btn sm main" data-a="rich" data-v="${k1}" ${ok ? '' : 'disabled'}>${yes}</button>`;
   $('.acts').innerHTML = !mine ? '' : s.phase === 'buy' ? two(`買${shopName(i)} $${rich.price(i, s, G.me)}`, '不買') : s.phase === 'up' ? two(`加蓋 $${rich.upCost(i, s)}`, '先不要')
-    : s.phase === 'jail' ? two(`付 $${rich.BAIL} 出來`, '休息一次', 'bail', 'rest', me$ >= rich.BAIL) : `<button class="btn sm main" data-a="rich" data-v="roll">${s.ev?.seat === G.me && s.ev.dice && s.ev.dice[0] === s.ev.dice[1] ? '同點，再擲一次' : '擲骰子'}</button>`;
+    : s.phase === 'jail' ? two(`付 $${rich.BAIL} 出來`, '休息一次', 'bail', 'rest', me$ >= rich.BAIL) : `<button class="btn sm main" data-a="rich" data-v="roll">${s.again ? '同點，再擲一次' : '擲骰子'}</button>`;
 }
 function tileInfo(i) {
   const b = B()[i], s = G.st;

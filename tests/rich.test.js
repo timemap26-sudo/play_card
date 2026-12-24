@@ -123,3 +123,20 @@ test('嗆聲：只有電腦會自動講話，生日時大家都祝賀', () => {
   }
   assert.deepEqual(banter({ k: 'birthday', to: 0 }, seats, auto).map(l => l.seat), [1, 2]);
 });
+test('大富翁：只有擲到同點才會連續輪到同一個人，而且畫面拿得到原因', () => {
+  for (let i = 0; i < 60; i++) {
+    const s = rich.create(4, { r: rng(i + 900) });
+    let last = null, run = 0;
+    while (!s.over) {
+      const seat = s.turn;
+      if (s.phase === 'roll') {
+        run = seat === last ? run + 1 : 1;
+        // 旁邊的人都破產時才可能不是同點；先只看四個人都在場的時候
+        if (!s.out.some(Boolean)) assert.equal(rich.view(s).again, run > 1);
+        assert.ok(run <= 3 || s.out.some(Boolean));
+        last = seat;
+      }
+      assert.equal(rich.act(s, seat, rich.bot(s, seat)), null);
+    }
+  }
+});
