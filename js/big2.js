@@ -82,6 +82,7 @@ const event = (s, seat, kind, txt) => { s.ev = { n: ++s.evn, seat, kind, txt }; 
 
 export function act(s, seat, a) {
   if (s.over) return '這局已經結束了';
+  s.hit = null;
   if (seat !== s.turn) return '還沒輪到你';
   if (a?.k === 'pass') {
     if (!s.last) return '你是這一輪的第一個，一定要出牌';
@@ -97,6 +98,8 @@ export function act(s, seat, a) {
     s.hands[seat] = hand.filter(c => !cards.includes(c));
     s.must = null;
     if (s.lucky != null) s.bonus[seat] += 2 * cards.filter(c => rk(c) === s.lucky).length;
+    if (s.hands[seat].length === 1) s.hit = { k: 'last', to: seat };
+    else if (s.last && (combo.bomb || combo.power >= 48)) s.hit = { k: 'bomb', by: seat, to: s.last.seat };
     s.last = { cards: [...cards].sort((x, y) => power(x, s.so) - power(y, s.so)), combo, seat };
     const left = s.hands[seat].length;
     event(s, seat, combo.bomb ? 'bomb' : 'play', combo.bomb ? TYPE_NAME[combo.type] + '！' : left === 1 ? '剩一張！' : TYPE_NAME[combo.type]);

@@ -2,17 +2,19 @@
 import * as big2 from './big2.js';
 import * as uno from './uno.js';
 import * as rich from './rich.js';
+import * as fate from './fate.js';
+import { banter } from './banter.js';
 import { newSeed, secure, shuffle } from './rng.js';
 
-export const GAMES = { big2, uno, rich };
-export const EMOTES = ['好牌！', '哈哈哈', '快點啦～', '救命啊', '嗚嗚嗚', '再來一局！'];
+export const GAMES = { big2, uno, rich, fate };
+export const EMOTES = ['好牌！', '哈哈哈', '快點啦～', '救命啊', '嗚嗚嗚', '再來一局！', '就這樣？', '你完蛋了', '承讓承讓', '生日快樂！'];
 const BOT_NAMES = ['麻糬', '布丁', '豆花', '芋圓', '湯圓', '鬆餅', '可可', '年糕', '仙草', '奶蓋', '車輪餅', '地瓜球'];
 const TURN_MS = 45000;
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, n);
 
 export class Room {
   constructor({ code = null, me, game = 'big2', emit, turnMs = TURN_MS, speed = 1 }) {
-    Object.assign(this, { code, game, emit, turnMs, speed, twist: true, state: null, phase: 'lobby', round: 0, timers: new Set(), deadline: 0 });
+    Object.assign(this, { code, game, emit, turnMs, speed, twist: true, state: null, phase: 'lobby', round: 0, timers: new Set(), talks: new Set(), deadline: 0 });
     this.names = shuffle(BOT_NAMES);
     this.seats = [this.human(me)];
     this.resize(4);
@@ -91,6 +93,7 @@ export class Room {
   }
   lobby() {
     this.clear();
+    this.hush();
     this.phase = 'lobby';
     this.seats.forEach((s, i) => { if (s.off) this.seats[i] = { ...this.bot(), score: s.score }; });
     this.state = null;
@@ -107,9 +110,23 @@ export class Room {
     }
     // 喊 UNO、抓人不會重置目前玩家的倒數
     if (a.k !== 'uno' && a.k !== 'catch') this.deadline = 0;
+    this.chat(s);
     this.schedule(); // 先排好倒數，再把剩餘時間一起送出去
     this.sync();
   }
+  // 電腦對手的嗆聲：等動畫跑完再開口，不影響牌局進行
+  chat(s) {
+    const hit = s.over ? { k: 'win', by: s.over.winner, to: this.seats.map((_, i) => i).filter(i => i !== s.over.winner)[Math.floor(secure() * (this.seats.length - 1))] } : s.hit;
+    if (!hit) return;
+    this.hush();
+    const wait = s.ev?.path ? 900 + s.ev.path.length * 150 : 0;
+    for (const l of banter(hit, this.seats, q => q.kind === 'bot' || q.off)) {
+      const t = setTimeout(() => { this.talks.delete(t); if (this.state === s) this.all({ t: 'say', seat: l.seat, txt: l.txt }); }, (wait + l.at) * this.speed);
+      this.talks.add(t);
+    }
+    if (hit.k === 'birthday') this.all({ t: 'party', wait });
+  }
+  hush() { this.talks.forEach(clearTimeout); this.talks.clear(); }
   emote(i, n) {
     const s = this.seats[i], now = Date.now();
     if (!EMOTES[n] || now - s.emoteAt < 900) return;
@@ -134,7 +151,7 @@ export class Room {
       this.act(i, a);
     };
     // 大富翁要等棋子走完，才輪到下一個動作
-    if (s.ev?.path) extra += 900 + s.ev.path.length * 150;
+    if (s.ev?.path) extra += 900 + s.ev.path.length * 150 + (s.ev.gua ? 2600 : 0);
     const open = this.game === 'uno' && s.vuln != null;
     if (open) {
       const cop = this.seats.findIndex((q, k) => auto(q) && k !== s.vuln);
@@ -159,5 +176,5 @@ export class Room {
     });
   }
   // 真正的連線由 net 的 close() 稍後關掉，讓這則通知來得及送達
-  destroy() { this.clear(); this.phase = 'closed'; this.seats.forEach(s => { if (s.conn && !s.off) this.emit(s, { t: 'closed' }); }); }
+  destroy() { this.clear(); this.hush(); this.phase = 'closed'; this.seats.forEach(s => { if (s.conn && !s.off) this.emit(s, { t: 'closed' }); }); }
 }

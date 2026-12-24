@@ -177,6 +177,8 @@ export function avatar(seed) {
 
 // ---- 大富翁 ----
 export const GROUP_COLOR = ['#a8744f', '#4fa9c9', '#dd74a8', '#ee8c35', '#dd4650', '#e9ab1c', '#3f9f62'];
+export const EL_COLOR = ['#37874f', '#d2404b', '#a3722b', '#707a8c', '#2766a8']; // 木火土金水
+export const groupColor = b => (b.el != null ? EL_COLOR : GROUP_COLOR)[b.group];
 export const SEAT_COLOR = ['#3b6fd8', '#d93a55', '#23875c', '#8c56c9'];
 const TILE = {
   start: p('M16 50 H62 V28 L90 54 L62 80 V60 H16Z', '#6fc58a'),
@@ -187,13 +189,22 @@ const TILE = {
   park: `<rect x="44" y="56" width="12" height="32" fill="#a8744f" ${S}/>` + el(50, 40, 30, 27, '#7cc36a') + el(40, 34, 6, 4, 'rgba(255,255,255,.45)', ''),
   gift: `<rect x="20" y="42" width="60" height="44" rx="5" fill="#ef6f7f" ${S}/><rect x="14" y="30" width="72" height="17" rx="5" fill="#f58a98" ${S}/><path d="M44 30 h12 v56 h-12Z" fill="#ffe07a" ${S}/>` + p('M50 30 Q26 30 30 15 Q42 8 50 30 Q58 8 70 15 Q74 30 50 30Z', '#ffe07a'),
 };
+const TRIGRAM = line('M24 30 H76 M24 50 H43 M57 50 H76 M24 70 H76', 9);
+const TILE_F = {
+  start: `<circle cx="50" cy="52" r="35" fill="#fff" ${S}/><path d="M50 17 a35 35 0 0 1 0 70 a17.5 17.5 0 0 1 0 -35 a17.5 17.5 0 0 0 0 -35Z" fill="${INK}"/><circle cx="50" cy="34.5" r="5" fill="${INK}"/><circle cx="50" cy="69.5" r="5" fill="#fff"/>`,
+  chance: `<circle cx="50" cy="52" r="37" fill="#ffd46b" ${S}/>` + TRIGRAM,
+  tax: line('M50 8 V20', 4) + el(50, 50, 30, 27, '#e5484f') + line('M36 28 Q28 50 36 72 M64 28 Q72 50 64 72', 3, '#ffd46b') + `<rect x="36" y="18" width="28" height="9" rx="3" fill="#ffd046" ${S}/><rect x="36" y="73" width="28" height="9" rx="3" fill="#ffd046" ${S}/>` + line('M44 84 V95 M56 84 V95', 4, '#e5484f'),
+  park: p('M50 18 C34 18 32 38 42 45 C22 52 20 88 50 88 C80 88 78 52 58 45 C68 38 66 18 50 18Z', '#f0a63c') + line('M41 45 Q50 50 59 45', 5, '#d2404b') + line('M50 18 Q50 10 58 8', 4),
+};
 const keeper = (d, no) => drawPet([...d.cast, ...d.extra][no]);
-export const tileArt = (d, b) => `<svg viewBox="0 0 100 100" aria-hidden="true">${b.type === 'prop' ? keeper(d, b.no) : TILE[b.type]}</svg>`;
+export const tileArt = (d, b, fate) => `<svg viewBox="0 0 100 100" aria-hidden="true">${b.type === 'prop' ? keeper(d, b.no) : (fate && TILE_F[b.type]) || TILE[b.type]}</svg>`;
 export function deedFace(d, b, name) {
-  return once(d, `d${b.no}${name}`, () => svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><path d="M5 34 V13 a8 8 0 0 1 8-8 H87 a8 8 0 0 1 8 8 V34Z" fill="${GROUP_COLOR[b.group]}"/>
+  return once(d, `d${b.no}${name}`, () => svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><path d="M5 34 V13 a8 8 0 0 1 8-8 H87 a8 8 0 0 1 8 8 V34Z" fill="${groupColor(b)}"/>
     ${txt(50, 26, 18, name, '#fff')}<g transform="translate(11 34) scale(.78)">${keeper(d, b.no)}</g>${txt(50, 133, 20, '$' + b.price, INK)}`));
 }
 export function die(n) {
   const at = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n];
   return `<svg class="die" viewBox="0 0 60 60" role="img" aria-label="${n} 點"><rect x="3" y="3" width="54" height="54" rx="14" fill="#fffdfa" ${S}/>${at.map(i => `<circle cx="${16 + (i % 3) * 14}" cy="${16 + Math.floor(i / 3) * 14}" r="${n === 1 ? 8 : 5}" fill="${n === 1 ? '#d93a55' : INK}"/>`).join('')}</svg>`;
 }
+// 六爻由下往上畫，動爻用紅色
+export const guaSvg = (lines, moving) => `<svg viewBox="0 0 60 66" aria-hidden="true">${[...lines].map((l, i) => { const y = 57 - i * 10.5, c = moving.includes(i) ? '#d93a55' : INK; return l === '1' ? `<rect x="4" y="${y}" width="52" height="6.5" rx="2" fill="${c}"/>` : `<rect x="4" y="${y}" width="22" height="6.5" rx="2" fill="${c}"/><rect x="34" y="${y}" width="22" height="6.5" rx="2" fill="${c}"/>`; }).join('')}</svg>`;

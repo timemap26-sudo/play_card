@@ -35,7 +35,7 @@ export function create(n, { twist = 'none', r = secure } = {}) {
   const top = deck.splice(i, 1)[0];
   return {
     n, twist, deck, hands, discard: [top], top, color: CARD[top].c, dir: 1, turn: Math.floor(r() * n), pending: 0, drawn: null,
-    called: Array(n).fill(false), vuln: null, over: null, ev: null, evn: 0, stuck: 0, r,
+    by: null, called: Array(n).fill(false), vuln: null, over: null, ev: null, evn: 0, stuck: 0, r,
   };
 }
 const event = (s, seat, kind, txt) => { s.ev = { n: ++s.evn, seat, kind, txt }; };
@@ -56,6 +56,7 @@ function give(s, seat, k) {
 export function act(s, seat, a) {
   if (s.over) return '這局已經結束了';
   const hand = s.hands[seat];
+  s.hit = null;
   if (a?.k === 'uno') {
     if (s.called[seat] || !(hand.length === 1 || (hand.length === 2 && s.turn === seat))) return '現在還不能喊 UNO';
     s.called[seat] = true;
@@ -113,10 +114,13 @@ export function act(s, seat, a) {
   s.hands[seat] = hand.filter(c => c !== id);
   s.discard.push(id);
   s.top = id;
+  s.by = seat;
   s.color = k.c === 4 ? a.color : k.c;
   s.drawn = null;
   s.vuln = null;
   s.stuck = 0;
+  s.hit = null;
+  const target = step(s, seat);
   let txt = k.v.length > 1 ? NAME[k.v] : '', jump = 1;
   if (k.c === 4) txt = `換${COLORS[s.color]}`;
   if (!s.hands[seat].length) {
@@ -131,6 +135,8 @@ export function act(s, seat, a) {
     const add = +k.v[1];
     if (s.twist === 'stack') { s.pending += add; txt += `，累積 +${s.pending}`; } else { give(s, step(s, seat), add); jump = 2; if (k.v === '+4') txt += '，+4'; }
   }
+  if (s.hands[seat].length === 1) s.hit = { k: 'last', to: seat };
+  else if (k.v[0] === '+' || k.v === 'skip') s.hit = { k: k.v === 'skip' ? 'skip' : 'draw', by: seat, to: target };
   if (s.hands[seat].length === 1 && !s.called[seat]) s.vuln = seat;
   if (s.twist === 'spin' && (k.v === '0' || k.v === '7')) {
     const old = s.hands, nx = step(s, seat);
@@ -152,7 +158,7 @@ function finish(s, w) {
 }
 export function view(s, seat) {
   return {
-    n: s.n, twist: s.twist, top: s.top, color: s.color, dir: s.dir, turn: s.turn, pending: s.pending, drawn: s.turn === seat ? s.drawn : null,
+    n: s.n, twist: s.twist, top: s.top, by: s.by, color: s.color, dir: s.dir, turn: s.turn, pending: s.pending, drawn: s.turn === seat ? s.drawn : null,
     called: s.called, vuln: s.vuln, deck: s.deck.length, ev: s.ev, over: s.over,
     counts: s.hands.map(h => h.length), hand: s.hands[seat], hands: s.over ? s.hands : null,
   };
