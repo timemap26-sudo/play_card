@@ -1,6 +1,6 @@
 # 毛毛牌桌
 
-用可愛動物牌玩**大老二**（2–4 人）和 **UNO**（2–6 人）。可以和電腦玩，也可以開房間和朋友連線，空位由電腦補上。
+用可愛動物牌玩**大老二**（2–4 人）、**UNO**（2–6 人）和**大富翁**（2–4 人）。可以和電腦玩，也可以開房間和朋友連線，空位由電腦補上。
 
 網址：https://timemap26-sudo.github.io/play_card/
 
@@ -21,4 +21,4 @@ python3 -m http.server 8000
 npm test
 ```
 
-`js/big2.js`、`js/uno.js` 是規則與電腦玩家，`js/room.js` 是房主端邏輯，`js/net.js` 是連線，`js/art.js` 畫牌，`js/app.js` 是介面。
+`js/big2.js`、`js/uno.js`、`js/rich.js` 是規則與電腦玩家，`js/room.js` 是房主端邏輯，`js/net.js` 是連線，`js/art.js` 畫牌，`js/app.js` 是介面。
