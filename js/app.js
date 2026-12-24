@@ -4,6 +4,7 @@ import * as uno from './uno.js';
 import * as rich from './rich.js';
 import * as yi from './yijing.js';
 import * as voice from './voice.js';
+import * as mic from './mic.js';
 import * as net from './net.js';
 import { makeDeck, big2Face, unoFace, backFace, avatar, suitIcon, UNO_COLOR, EL_COLOR, guaSvg, groupColor, SEAT_COLOR, tileArt, deedFace, die } from './art.js';
 import { newSeed } from './rng.js';
@@ -72,6 +73,7 @@ const icons = {
   sound: () => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/>${sound ? '<path d="M17 9q2 3 0 6M19.5 6.5q4 5.5 0 11"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`,
   talk: () => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-5 4v-4H4Z"/>${talk ? '<path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/>' : '<path d="M9 8l6 5M15 8l-6 5"/>'}</svg>`,
   help: '<svg class="ic" viewBox="0 0 24 24"><path d="M8.5 9a3.5 3.5 0 1 1 5 3.200c-1 .6-1.500 1.200-1.500 2.300M12 18.5v.2"/></svg>',
+  mic: on => `<svg class="ic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4"/>${on ? '' : '<path d="M4 4l16 16"/>'}</svg>`,
   die: '<svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>',
 };
 const topBtns = () => `<button class="icon" data-a="help" aria-label="規則說明">${icons.help}</button><button class="icon" data-a="talk" aria-label="對手語音開關" aria-pressed="${talk}">${icons.talk()}</button><button class="icon" data-a="sound" aria-label="音效開關" aria-pressed="${sound}">${icons.sound()}</button>`;
@@ -119,7 +121,8 @@ function solo() { room = new Room({ me: ident(), game, emit: emitTo }); room.syn
 const hostRoom = () => wait('正在開房間…', async () => {
   const s = await net.host({ onHello: (c, m) => !!room && room.join(c, m), onMsg: (c, m) => room?.fromConn(c, m), onDrop: (c, bye) => room?.drop(c, bye) });
   server = s;
-  room = new Room({ code: s.code, me: ident(), game, emit: emitTo });
+  mic.attach(s.peer);
+  room = new Room({ code: s.code, hostId: s.peer.id, me: ident(), game, emit: emitTo });
   room.sync();
 });
 const joinRoom = raw => {
@@ -128,11 +131,12 @@ const joinRoom = raw => {
   return wait('正在找房間…', async () => {
     link = await net.join(code, ident(), {
       onMsg,
+      onPeer: mic.attach,
       onState: s => {
         document.body.classList.toggle('retry', s === 'retry');
         if (s === 'retry') toast('連線中斷，正在重新連線…', true);
-        if (s === 'ok') toast('連回來了');
-        if (s === 'lost') { toast('房間已經關閉', true); clearUrl(); home(); }
+        if (s === 'ok') { toast('連回來了'); if (mic.isOn()) link.send({ t: 'mic', on: true }); }
+        if (s === 'lost') { toast('房間已經關閉', true); mic.close(); clearUrl(); home(); }
       },
     });
     history.replaceState(null, '', urlFor(code));
@@ -143,6 +147,7 @@ const clearUrl = () => history.replaceState(null, '', urlFor(null));
 function leave() {
   document.body.classList.remove('retry');
   voice.hush();
+  mic.close();
   link?.close(); room?.destroy();
   if (server) { const s = server; setTimeout(() => s.close(), 300); }
   if (dlg.open) dlg.close();
@@ -153,7 +158,8 @@ const act = a => (room ? room.act(0, a) : link?.send({ t: 'act', a }));
 
 // ---------- 收訊息 ----------
 function onMsg(m) {
-  if (m.t === 'closed') { voice.hush(); link?.close(); clearUrl(); home(); toast('房主關閉了房間', true); } else if (m.t === 'toast') toast(m.m);
+  if (m.ids) mic.update(m.ids);
+  if (m.t === 'closed') { voice.hush(); mic.close(); link?.close(); clearUrl(); home(); toast('房主關閉了房間', true); } else if (m.t === 'toast') toast(m.m);
   else if (m.t === 'err') { toast(m.m, true); app.querySelector('.hand')?.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 160 }); }
   else if (m.t === 'emote') { if (G?.t === 'game') chat(m.seat, EMOTES[m.i]); }
   else if (m.t === 'say') { if (G?.t === 'game') chat(m.seat, m.txt); }
@@ -162,6 +168,30 @@ function onMsg(m) {
   else if (m.t === 'game') table(m);
 }
 
+// ---------- 麥克風 ----------
+const micLabel = () => `${icons.mic(mic.isOn())}<span>${mic.isOn() ? '麥克風開著' : '開麥克風'}</span>`;
+function micTag(i) {
+  if (!G.seats[i].mic) return '';
+  if (i === G.me) return `<span class="mictag">${icons.mic(true)}</span>`;
+  const off = mic.isMuted(G.ids[i]);
+  return `<button class="mictag ${off ? 'off' : ''}" data-a="mute" data-v="${i}" aria-label="${off ? '取消靜音' : '靜音'}${esc(G.seats[i].name)}">${icons.mic(!off)}</button>`;
+}
+async function toggleMic() {
+  if (mic.isOn()) mic.stop();
+  else {
+    try { await mic.start(); } catch (e) { return toast(e.message, true); }
+    if (!mic.isOn()) return;
+    toast('麥克風打開了，房裡的朋友聽得到你');
+  }
+  app.querySelectorAll('[data-a=mic]').forEach(b => { b.innerHTML = micLabel(); b.setAttribute('aria-pressed', mic.isOn()); });
+  room ? room.setMic(0, mic.isOn()) : link?.send({ t: 'mic', on: mic.isOn() });
+}
+mic.onTalking((id, on) => {
+  if (!G?.ids) return;
+  const seat = id ? G.ids.indexOf(id) : G.me;
+  app.querySelector(`[data-seat="${seat}"]`)?.classList.toggle('talking', on);
+});
+
 // ---------- 大廳 ----------
 function lobby() {
   const g = GAMES[G.game], n = G.seats.length, dis = G.host ? '' : 'disabled';
@@ -169,8 +199,8 @@ function lobby() {
   app.className = 'lobby';
   app.innerHTML = `
     <header class="bar"><button class="icon" data-a="leave" aria-label="離開">${BACK}</button><b class="grow">${GAME_NAME[G.game]}</b>${topBtns()}</header>
-    ${G.code ? `<section class="invite"><small>房號</small><strong>${esc(G.code)}</strong><button class="btn" data-a="share">分享邀請連結</button></section>` : ''}
-    <ul class="seats">${G.seats.map((s, i) => `<li class="${s.kind}">${avatar(s.av)}<b>${esc(s.name)}</b><small>${i === G.me ? '你' : s.kind === 'bot' ? '電腦' : i === 0 ? '房主' : '朋友'}</small></li>`).join('')}</ul>
+    ${G.code ? `<section class="invite"><small>房號</small><strong>${esc(G.code)}</strong><button class="btn" data-a="share">分享邀請連結</button><button class="btn micbtn" data-a="mic" aria-pressed="${mic.isOn()}">${micLabel()}</button></section>` : ''}
+    <ul class="seats">${G.seats.map((s, i) => `<li class="${s.kind}" data-seat="${i}"><div class="pic">${avatar(s.av)}${micTag(i)}</div><b>${esc(s.name)}</b><small>${i === G.me ? '你' : s.kind === 'bot' ? '電腦' : i === 0 ? '房主' : '朋友'}</small></li>`).join('')}</ul>
     <section class="panel">
       <div class="seg" role="group" aria-label="選擇遊戲">${Object.keys(GAMES).map(k => `<button data-a="rgame" data-v="${k}" aria-pressed="${k === G.game}" ${dis}>${GAME_NAME[k]}</button>`).join('')}</div>
       <div class="row"><span>人數</span><div class="stepper"><button data-a="size" data-v="${n - 1}" aria-label="減少一人" ${n <= g.MIN ? 'disabled' : dis}>−</button><b>${n}</b><button data-a="size" data-v="${n + 1}" aria-label="增加一人" ${n >= g.MAX ? 'disabled' : dis}>＋</button></div></div>
@@ -203,7 +233,7 @@ function table(m) {
     app.innerHTML = `
       <header class="bar"><button class="icon" data-a="ask" aria-label="離開牌局">${BACK}</button>
         <button class="chip" data-a="help"><b>${twistOf().name}</b>${twistHtml()}</button><span class="grow"></span>${topBtns()}</header>
-      <ul class="foes"></ul><div class="turn" role="status"></div><section class="mid" aria-live="polite"></section>
+      <ul class="foes"></ul><div class="turnrow"><div class="turn" role="status"></div>${G.code ? `<button class="micbtn round" data-a="mic" aria-label="麥克風開關" aria-pressed="${mic.isOn()}">${micLabel()}</button>` : ''}</div><section class="mid" aria-live="polite"></section>
       <section class="mine"><div class="self"></div><div class="acts"></div></section><section class="hand" aria-label="你的手牌"></section><div class="over"></div>`;
     if (!s.over) {
       const d = document.createElement('div');
@@ -263,7 +293,7 @@ const clock = i => (G.until && G.st.turn === i && !G.st.over ? `<span class="clo
 function seatHtml(i) {
   const p = G.seats[i], s = G.st, n = s.counts[i];
   const on = s.turn === i && !s.over, out = s.passed?.[i] || s.out?.[i], money = isRich();
-  return `<li data-seat="${i}" class="${on ? 'on' : ''} ${out ? 'out' : ''}" style="--p:${SEAT_COLOR[i]}"><div class="pic">${avatar(p.av)}${clock(i)}<span class="left ${n === 1 && !money ? 'one' : ''}" aria-label="${money ? `${n} 間店` : `剩 ${n} 張`}">${n}</span></div>
+  return `<li data-seat="${i}" class="${on ? 'on' : ''} ${out ? 'out' : ''}" style="--p:${SEAT_COLOR[i]}"><div class="pic">${avatar(p.av)}${clock(i)}${micTag(i)}<span class="left ${n === 1 && !money ? 'one' : ''}" aria-label="${money ? `${n} 間店` : `剩 ${n} 張`}">${n}</span></div>
     <b>${esc(p.name)}</b><small>${money ? (out ? '破產' : `$${s.cash[i]}${p.off ? '（代打）' : ''}`) : p.off ? '代打中' : out ? 'PASS' : p.score + ' 分'}</small></li>`;
 }
 function draw(moved) {
@@ -526,7 +556,8 @@ const A = {
   ask() { openDlg(`<h2>離開這一局？</h2><p>${room && G.code ? '你是房主，離開後房間會關閉，大家的牌局也會結束。' : G.code ? '電腦會接手你的牌。' : '這一局不會保留。'}</p><div class="two"><button class="btn" data-v="">繼續玩</button><button class="btn main" data-v="1">離開</button></div>`, v => v && leave()); },
   emote() { openDlg(`<h2>嗆一下、說點什麼</h2><div class="emotes">${EMOTES.map((e, i) => `<button class="btn" data-v="${i}">${e}</button>`).join('')}</div>`, v => (room ? room.emote(0, +v) : link?.send({ t: 'emote', i: +v }))); },
   sort() { sortBy = sortBy === 'rank' ? 'suit' : 'rank'; refresh(); },
-  hint: doHint, chart: charts,
+  hint: doHint, chart: charts, mic: toggleMic,
+  mute(v) { const id = G.ids[v]; mic.mute(id); toast(mic.isMuted(id) ? `已把${G.seats[v].name}靜音` : `取消${G.seats[v].name}的靜音`); if (G.t === 'lobby') lobby(); else $(`.foes [data-seat="${v}"]`).outerHTML = seatHtml(+v); },
   rich: k => { $('.acts').innerHTML = ''; act({ k }); },
   tile: v => tileInfo(+v),
   pass: () => { sel.clear(); act({ k: 'pass' }); },
@@ -545,7 +576,7 @@ app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && !busy) A[b.dataset.a]?.(b.dataset.v, b);
 });
-addEventListener('pointerdown', voice.unlock);
+addEventListener('pointerdown', () => { voice.unlock(); mic.resume(); });
 let rz;
 addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (G?.t === 'game' && !isRich()) refresh(); }); });
 addEventListener('beforeunload', e => { if (room?.code && room.seats.some(s => s.conn)) e.preventDefault(); });

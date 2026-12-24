@@ -57,16 +57,17 @@ export async function host({ onHello, onMsg, onDrop }) {
   // 牽線伺服器斷了不影響已連上的人，但要接回去，新朋友才進得來
   peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 2000));
   const beat = setInterval(() => { for (const [c, at] of links) if (Date.now() - at > DEAD) { c.close(); end(c); } }, BEAT);
-  return { code, close() { clearInterval(beat); peer.destroy(); } };
+  return { code, peer, close() { clearInterval(beat); peer.destroy(); } };
 }
 
-export async function join(code, hello, { onMsg, onState }) {
+export async function join(code, hello, { onMsg, onState, onPeer }) {
   await lib();
   let peer, conn, beat, closed = false, tries = 0, welcomed = false;
   const stop = () => { closed = true; clearInterval(beat); peer?.destroy(); };
   const dial = async () => {
     peer = await openPeer();
     if (closed) return peer.destroy();
+    onPeer(peer);
     await new Promise((ok, no) => {
       const t = setTimeout(() => no(new Error('連不到房主，可能是其中一方的網路擋住了點對點連線')), 20000);
       const fail = e => { clearTimeout(t); no(e); };

@@ -13,14 +13,14 @@ const TURN_MS = 45000;
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, n);
 
 export class Room {
-  constructor({ code = null, me, game = 'big2', emit, turnMs = TURN_MS, speed = 1 }) {
-    Object.assign(this, { code, game, emit, turnMs, speed, twist: true, state: null, phase: 'lobby', round: 0, timers: new Set(), talks: new Set(), deadline: 0 });
+  constructor({ code = null, hostId = null, me, game = 'big2', emit, turnMs = TURN_MS, speed = 1 }) {
+    Object.assign(this, { code, hostId, game, emit, turnMs, speed, twist: true, state: null, phase: 'lobby', round: 0, timers: new Set(), talks: new Set(), deadline: 0 });
     this.names = shuffle(BOT_NAMES);
     this.seats = [this.human(me)];
     this.resize(4);
   }
   human({ name, av, token, conn = null }) {
-    return { kind: 'human', name: clean(name, 10) || '玩家', av: av >>> 0, token, conn, off: false, score: 0, emoteAt: 0 };
+    return { kind: 'human', name: clean(name, 10) || '玩家', av: av >>> 0, token, conn, off: false, mic: false, score: 0, emoteAt: 0 };
   }
   bot() {
     const name = this.names.shift();
@@ -54,6 +54,7 @@ export class Room {
       const old = seat.conn;
       seat.conn = conn;
       seat.off = false;
+      seat.mic = false; // 重連後由對方重新回報
       if (old !== conn) old.close();
     } else {
       const who = this.human({ ...msg, token, conn });
@@ -71,7 +72,7 @@ export class Room {
     if (i < 0) return;
     const s = this.seats[i];
     if (forGood || this.phase === 'lobby') this.seats[i] = { ...this.bot(), score: s.score };
-    else s.off = true;
+    else { s.off = true; s.mic = false; }
     this.toast(forGood || this.phase === 'lobby' ? `${s.name} 離開了，電腦補位` : `${s.name} 斷線了，電腦先代打`);
     this.schedule();
     this.sync();
@@ -138,7 +139,9 @@ export class Room {
     if (i < 0) return;
     if (m.t === 'act') this.act(i, m.a);
     else if (m.t === 'emote') this.emote(i, m.i);
+    else if (m.t === 'mic') this.setMic(i, m.on);
   }
+  setMic(i, on) { const s = this.seats[i]; if (s.mic !== !!on) { s.mic = !!on; this.sync(); } }
   after(ms, f) { const t = setTimeout(() => { this.timers.delete(t); f(); }, ms * this.speed); this.timers.add(t); }
   clear() { this.timers.forEach(clearTimeout); this.timers.clear(); }
   schedule(extra = 0) {
@@ -166,10 +169,12 @@ export class Room {
   all(m) { this.seats.forEach(s => { if (s.kind === 'human' && !s.off) this.emit(s, m); }); }
   toast(m) { this.all({ t: 'toast', m }); }
   sync() {
-    const seats = this.seats.map(({ kind, name, av, score, off }) => ({ kind, name, av, score, off: !!off }));
+    const seats = this.seats.map(({ kind, name, av, score, off, mic }) => ({ kind, name, av, score, off: !!off, mic: !!mic }));
+    // 真人的連線代號，讓大家可以直接通話
+    const ids = this.code ? this.seats.map((s, i) => (s.kind === 'human' && !s.off ? (i ? s.conn.peer : this.hostId) : null)) : [];
     this.seats.forEach((s, me) => {
       if (s.kind !== 'human' || s.off) return;
-      const base = { me, host: me === 0, code: this.code, game: this.game, seats, twist: this.twist };
+      const base = { me, host: me === 0, code: this.code, ids, game: this.game, seats, twist: this.twist };
       this.emit(s, this.phase === 'lobby' ? { t: 'lobby', ...base } : {
         t: 'game', ...base, seed: this.seed, round: this.round, left: this.deadline ? this.deadline - Date.now() : 0, total: this.turnMs, st: GAMES[this.game].view(this.state, me),
       });
