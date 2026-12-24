@@ -3,14 +3,21 @@ import * as big2 from './big2.js';
 import * as uno from './uno.js';
 import * as rich from './rich.js';
 import * as fate from './fate.js';
+import * as nine from './nine.js';
+import * as ghost from './ghost.js';
+import * as memory from './memory.js';
+import * as liar from './liar.js';
 import { banter } from './banter.js';
 import { newSeed, secure, shuffle } from './rng.js';
 
-export const GAMES = { big2, uno, rich, fate };
+export const GAMES = { big2, uno, rich, fate, nine, ghost, memory, liar };
 export const EMOTES = ['好牌！', '哈哈哈', '快點啦～', '救命啊', '嗚嗚嗚', '再來一局！', '就這樣？', '你完蛋了', '承讓承讓', '生日快樂！'];
 const BOT_NAMES = ['麻糬', '布丁', '豆花', '芋圓', '湯圓', '鬆餅', '可可', '年糕', '仙草', '奶蓋', '車輪餅', '地瓜球'];
 const TURN_MS = 45000;
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').trim().slice(0, n);
+
+// 擲骰加棋子走完要多久，和 app.js 的動畫一致
+export const walkTime = ev => 1300 + ev.path.length * 210;
 
 export class Room {
   constructor({ code = null, hostId = null, me, game = 'big2', emit, turnMs = TURN_MS, speed = 1 }) {
@@ -117,10 +124,10 @@ export class Room {
   }
   // 電腦對手的嗆聲：等動畫跑完再開口，不影響牌局進行
   chat(s) {
-    const hit = s.over ? { k: 'win', by: s.over.winner, to: this.seats.map((_, i) => i).filter(i => i !== s.over.winner)[Math.floor(secure() * (this.seats.length - 1))] } : s.hit;
+    const hit = s.over && this.seats[s.over.winner].kind === 'human' ? { k: 'congrats', to: s.over.winner } : s.over ? { k: 'win', by: s.over.winner, to: this.seats.map((_, i) => i).filter(i => i !== s.over.winner)[Math.floor(secure() * (this.seats.length - 1))] } : s.hit;
     if (!hit) return;
     this.hush();
-    const wait = s.ev?.path ? 900 + s.ev.path.length * 150 : 0;
+    const wait = s.ev?.path ? walkTime(s.ev) : 0;
     for (const l of banter(hit, this.seats, q => q.kind === 'bot' || q.off)) {
       const t = setTimeout(() => { this.talks.delete(t); if (this.state === s) this.all({ t: 'say', seat: l.seat, txt: l.txt }); }, (wait + l.at) * this.speed);
       this.talks.add(t);
@@ -154,7 +161,9 @@ export class Room {
       this.act(i, a);
     };
     // 大富翁要等棋子走完，才輪到下一個動作
-    if (s.ev?.path) extra += 900 + s.ev.path.length * 150 + (s.ev.gua ? 2600 : 0);
+    if (s.ev?.path) extra += walkTime(s.ev) + (s.ev.gua ? 2200 : 0);
+    extra += s.ev?.hold || 0; // 讓大家看清楚剛剛發生什麼
+    if (s.phase === 'show') { this.deadline = 0; return this.after(6500, () => this.act(i, { k: 'next' })); } // 吹牛開骰，看完自動下一輪
     const open = this.game === 'uno' && s.vuln != null;
     if (open) {
       const cop = this.seats.findIndex((q, k) => auto(q) && k !== s.vuln);
