@@ -1,9 +1,10 @@
 // 房主端：保管完整牌局、驗證動作、開電腦玩家，並只把「你看得到的」傳給每個人。
 import * as big2 from './big2.js';
 import * as uno from './uno.js';
+import * as rich from './rich.js';
 import { newSeed, secure, shuffle } from './rng.js';
 
-export const GAMES = { big2, uno };
+export const GAMES = { big2, uno, rich };
 export const EMOTES = ['好牌！', '哈哈哈', '快點啦～', '救命啊', '嗚嗚嗚', '再來一局！'];
 const BOT_NAMES = ['麻糬', '布丁', '豆花', '芋圓', '湯圓', '鬆餅', '可可', '年糕', '仙草', '奶蓋', '車輪餅', '地瓜球'];
 const TURN_MS = 45000;
@@ -132,6 +133,8 @@ export class Room {
       if (this.game === 'uno' && a.k === 'play' && s.hands[i].length === 2 && !s.called[i] && secure() < 0.8) this.act(i, { k: 'uno' });
       this.act(i, a);
     };
+    // 大富翁要等棋子走完，才輪到下一個動作
+    if (s.ev?.path) extra += 900 + s.ev.path.length * 150;
     const open = this.game === 'uno' && s.vuln != null;
     if (open) {
       const cop = this.seats.findIndex((q, k) => auto(q) && k !== s.vuln);

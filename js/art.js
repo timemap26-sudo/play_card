@@ -174,3 +174,26 @@ export function avatar(seed) {
   const r = rng(seed), a = makePet(r), bg = pick(['#ffd9d2', '#d6ecd2', '#cfe8f2', '#dcdcf6', '#ffe6b8', '#efd8f2'], r);
   return `<svg class="av" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="${bg}"/><g transform="translate(12 13) scale(.76)">${drawPet(a)}</g></svg>`;
 }
+
+// ---- 大富翁 ----
+export const GROUP_COLOR = ['#a8744f', '#4fa9c9', '#dd74a8', '#ee8c35', '#dd4650', '#e9ab1c', '#3f9f62'];
+export const SEAT_COLOR = ['#3b6fd8', '#d93a55', '#23875c', '#8c56c9'];
+const TILE = {
+  start: p('M16 50 H62 V28 L90 54 L62 80 V60 H16Z', '#6fc58a'),
+  chance: `<circle cx="50" cy="52" r="34" fill="#ffd46b" ${S}/>` + line('M38 42 Q40 29 51 30 Q64 32 61 45 Q58 53 50 56 V62 M50 74 V75', 8),
+  jail: `<rect x="17" y="20" width="66" height="64" rx="8" fill="#c9ced9" ${S}/>` + line('M33 22 V82 M50 22 V82 M67 22 V82', 6),
+  gojail: el(50, 62, 32, 22, '#c9ced9') + line('M50 40 V18 M30 42 L20 24 M70 42 L80 24', 6, '#d93a55') + line('M36 62 H64 M56 54 L64 62 L56 70', 5),
+  tax: `<circle cx="50" cy="52" r="34" fill="#f5b93d" ${S}/>` + line('M62 40 Q58 33 49 34 Q38 36 40 44 Q42 51 51 52 Q62 54 61 62 Q59 70 49 70 Q40 70 37 63 M50 27 V77', 5),
+  park: `<rect x="44" y="56" width="12" height="32" fill="#a8744f" ${S}/>` + el(50, 40, 30, 27, '#7cc36a') + el(40, 34, 6, 4, 'rgba(255,255,255,.45)', ''),
+  gift: `<rect x="20" y="42" width="60" height="44" rx="5" fill="#ef6f7f" ${S}/><rect x="14" y="30" width="72" height="17" rx="5" fill="#f58a98" ${S}/><path d="M44 30 h12 v56 h-12Z" fill="#ffe07a" ${S}/>` + p('M50 30 Q26 30 30 15 Q42 8 50 30 Q58 8 70 15 Q74 30 50 30Z', '#ffe07a'),
+};
+const keeper = (d, no) => drawPet([...d.cast, ...d.extra][no]);
+export const tileArt = (d, b) => `<svg viewBox="0 0 100 100" aria-hidden="true">${b.type === 'prop' ? keeper(d, b.no) : TILE[b.type]}</svg>`;
+export function deedFace(d, b, name) {
+  return once(d, `d${b.no}${name}`, () => svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><path d="M5 34 V13 a8 8 0 0 1 8-8 H87 a8 8 0 0 1 8 8 V34Z" fill="${GROUP_COLOR[b.group]}"/>
+    ${txt(50, 26, 18, name, '#fff')}<g transform="translate(11 34) scale(.78)">${keeper(d, b.no)}</g>${txt(50, 133, 20, '$' + b.price, INK)}`));
+}
+export function die(n) {
+  const at = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n];
+  return `<svg class="die" viewBox="0 0 60 60" role="img" aria-label="${n} 點"><rect x="3" y="3" width="54" height="54" rx="14" fill="#fffdfa" ${S}/>${at.map(i => `<circle cx="${16 + (i % 3) * 14}" cy="${16 + Math.floor(i / 3) * 14}" r="${n === 1 ? 8 : 5}" fill="${n === 1 ? '#d93a55' : INK}"/>`).join('')}</svg>`;
+}
