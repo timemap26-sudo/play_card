@@ -1,0 +1,176 @@
+// 全部的卡面都是程式畫的 SVG：同一個 seed 會得到同一組角色，不同局就換一批。
+import { rng, pick, shuffle } from './rng.js';
+import { CARD } from './uno.js';
+
+const INK = '#3b2c35';
+const S = `stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
+const mir = s => `${s}<g transform="matrix(-1 0 0 1 100 0)">${s}</g>`;
+const el = (x, y, rx, ry, f, extra = S) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" ${extra}/>`;
+const p = (d, f, extra = S) => `<path d="${d}" fill="${f}" ${extra}/>`;
+const line = (d, w = 3, c = INK) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const HEAD = f => el(50, 58, 35, 30, f);
+const scallop = (cx, cy, r, n, b, f) => Array.from({ length: n }, (_, i) => {
+  const a = (i / n) * Math.PI * 2;
+  return el((cx + Math.cos(a) * r).toFixed(1), (cy + Math.sin(a) * r * 0.9).toFixed(1), b, b, f);
+}).join('');
+const nose = (f = INK) => p('M46 62 Q50 60 54 62 Q53 67 50 67 Q47 67 46 62Z', f, '');
+
+// 每種動物：c 是可用毛色，back 畫在頭後面，face 畫在頭上，muzzle 為 false 代表自己有嘴巴
+const PETS = {
+  貓咪: { c: ['#f6b26b', '#cfd3dc', '#fff3e2', '#8d8796'], back: f => mir(p('M19 48 L21 13 L46 32Z', f) + p('M25 36 L27 23 L37 31Z', '#f7a8b8', '')), face: () => mir(line('M10 60 L20 62 M11 69 L20 68', 2.4)) + line('M50 30 V38 M42 32 V37 M58 32 V37') + nose('#e77f92') },
+  兔兔: { c: ['#ffffff', '#f7d9df', '#e4d3c0', '#d9d4ee'], back: f => mir(el(35, 22, 9.5, 21, f, S + ' transform="rotate(-8 35 22)"') + el(35, 23, 4, 13, '#f7a8b8', 'transform="rotate(-8 35 23)"')), face: () => nose('#e77f92') },
+  小熊: { c: ['#b98254', '#e3b27a', '#8c6248', '#f0d9b5'], back: f => mir(el(23, 34, 12, 12, f) + el(23, 34, 5.5, 5.5, '#f3cfa6', '')), face: () => el(50, 68, 13, 10, '#fdebd0', '') + nose() },
+  熊貓: { c: ['#ffffff'], back: () => mir(el(22, 34, 12, 12, '#4a4150')), face: () => mir(el(35, 57, 9, 11, '#4a4150', 'transform="rotate(18 35 57)"')) + nose(), eye: '#fff' },
+  狐狸: { c: ['#f08a4b', '#e9a15b', '#d9756a'], back: f => mir(p('M16 50 L15 10 L47 32Z', f) + p('M20 26 L15 10 L29 20Z', INK, '')), face: () => mir(p('M50 87 C30 88 18 76 16 62 C28 58 42 62 50 74Z', '#fff6ea', '')) + nose() },
+  小豬: { c: ['#f9b4c0', '#f7c7b8', '#f19fb4'], back: f => mir(p('M22 42 Q14 24 20 20 Q34 20 42 32Z', f)), face: () => el(50, 65, 11, 8, '#ee8fa5') + mir(el(46, 65, 2, 3, INK, '')), mouth: 9 },
+  青蛙: { c: ['#8ccf7e', '#a8d86b', '#6fc0a0'], back: f => mir(el(31, 34, 13, 13, f)), face: () => '', eyeY: 35, eyeX: 31, mouth: -4, wide: 1 },
+  小雞: { c: ['#ffd95a', '#ffe58f', '#fff'], back: f => p('M50 30 Q38 22 42 12 Q48 14 50 20 Q53 10 60 14 Q60 24 50 30Z', f), face: () => p('M41 64 Q50 57 59 64 Q50 75 41 64Z', '#f59b3a'), muzzle: false },
+  無尾熊: { c: ['#a9b4c2', '#bdb3c9'], back: f => mir(el(17, 42, 15, 15, f) + el(17, 43, 8, 8, '#f6d5dc', '')), face: () => el(50, 64, 7, 10, '#4a4150', ''), mouth: 7 },
+  企鵝: { c: ['#4c5a78', '#5b6f8f', '#47424f'], back: f => p('M50 30 Q44 20 50 16 Q58 20 50 30Z', f), face: () => p('M50 44 C42 32 20 40 21 60 C22 78 38 85 50 85 C62 85 78 78 79 60 C80 40 58 32 50 44Z', '#fff', '') + p('M42 63 Q50 57 58 63 Q50 73 42 63Z', '#f59b3a'), muzzle: false },
+  老鼠: { c: ['#c9c4cf', '#e8d5c4', '#b5bccb'], back: f => mir(el(20, 32, 17, 17, f) + el(20, 32, 10, 10, '#f7b9c4', '')), face: () => nose('#e77f92') + mir(line('M11 66 L21 66', 2.4)) },
+  獅子: { c: ['#f8cf7a', '#f3c08b'], back: () => scallop(50, 55, 34, 13, 11, '#c9713b'), face: () => el(50, 68, 12, 9, '#fff1d6', '') + nose(), small: 1 },
+  綿羊: { c: ['#f6dcc8', '#6b5a66', '#fbe9dc'], back: f => scallop(50, 52, 33, 12, 12, '#fff') + mir(el(13, 58, 10, 6, f, S + ' transform="rotate(-20 13 58)"')), face: () => scallop(50, 34, 13, 8, 7, '#fff').replaceAll('stroke-width="3"', 'stroke-width="2"') + el(50, 34, 15, 11, '#fff', '') + nose('#d98a95'), small: 1 },
+  狗狗: { c: ['#fff0d9', '#e9b879', '#f7f3ee'], back: () => '', face: () => mir(p('M24 36 C6 34 4 60 12 72 C22 72 26 54 30 40Z', '#9b6a4a')) + el(50, 68, 13, 10, '#fff', '') + nose() },
+  恐龍: { c: ['#7cc7a1', '#8fb8e8', '#c4a4e0'], back: () => p('M26 38 L24 20 L38 28 L42 10 L52 24 L62 11 L65 28 L79 22 L75 40Z', '#f6a04d'), face: () => mir(el(46, 64, 1.7, 1.7, INK, '')) + mir(el(24, 48, 3, 2.4, 'rgba(0,0,0,.13)', '')), wide: 1 },
+  章魚: { c: ['#f0817a', '#e58fc0', '#a693e0'], back: f => [16, 33, 50, 67, 84].map(x => el(x, 85, 9, 9, f)).join(''), face: () => mir(el(30, 40, 4, 3, 'rgba(255,255,255,.5)', '')), small: 0, mouth: 0 },
+  獨角獸: { c: ['#ffffff', '#fbe4f0'], back: f => mir(p('M22 44 L22 20 L40 32Z', f)) + p('M43 32 L50 2 L57 32Z', '#ffd46b') + line('M46 22 L55 18 M45 29 L57 25', 2), face: () => p('M50 28 C64 26 84 34 86 56 C78 50 74 46 70 40 C64 42 54 40 50 28Z', '#b9a2ea') + el(50, 69, 13, 8, '#f9cbd8', '') + mir(el(46, 68, 1.6, 2, INK, '')), mouth: 7 },
+  刺蝟: { c: ['#fbe3c6', '#f5d3b0'], back: () => p('M12 76 L4 62 L14 58 L6 44 L19 42 L15 27 L30 30 L32 15 L44 24 L52 11 L60 24 L72 16 L72 30 L86 28 L82 42 L95 45 L87 58 L97 64 L88 76Z', '#8b6550'), face: () => nose(), small: 1 },
+  小鹿: { c: ['#d79a63', '#c98a5a'], back: f => mir(line('M36 32 Q30 20 32 8 M32 20 Q24 18 20 10', 5) + el(14, 45, 12, 7, f, S + ' transform="rotate(20 14 45)"')), face: () => mir(el(34, 40, 2.5, 2.5, '#fff3dc', '')) + el(50, 40, 2.5, 2.5, '#fff3dc', '') + el(50, 68, 12, 9, '#fff3dc', '') + nose('#c9545b') },
+  浣熊: { c: ['#a9a7b3', '#b8a99c'], back: f => mir(p('M18 46 L19 18 L42 32Z', f)), face: () => mir(p('M50 52 C40 44 22 48 18 62 C26 72 42 70 50 60Z', '#4f4757', '')) + nose(), eye: '#fff' },
+};
+export const PET_NAMES = Object.keys(PETS);
+
+function eyes(kind, pet) {
+  const y = pet.eyeY || 57, x = pet.eyeX || 35, c = pet.eye || INK;
+  const dot = el(x, y, 4.2, 5, c, '') + el(x + 1.4, y - 2, 1.5, 1.7, c === INK ? '#fff' : INK, '');
+  const arc = line(`M${x - 5} ${y + 2} Q${x} ${y - 6} ${x + 5} ${y + 2}`, 3.2, c);
+  const both = s => mir(s);
+  switch (kind) {
+    case 'happy': return both(arc);
+    case 'sleep': return both(line(`M${x - 5} ${y - 1} Q${x} ${y + 5} ${x + 5} ${y - 1}`, 3.2, c));
+    case 'wink': return dot + `<g transform="matrix(-1 0 0 1 100 0)">${arc}</g>`;
+    case 'big': return both(el(x, y, 5.6, 6.6, c, '') + el(x + 1.8, y - 2.4, 2.1, 2.3, c === INK ? '#fff' : INK, '') + el(x - 2, y + 2.6, 1.1, 1.1, c === INK ? '#fff' : INK, ''));
+    default: return both(dot);
+  }
+}
+function mouth(kind, dy, wide) {
+  const y = 68 + dy, w = wide ? 13 : 6;
+  if (wide || kind === 'smile') return line(`M${50 - w} ${y} Q50 ${y + 8} ${50 + w} ${y}`);
+  if (kind === 'open') return p(`M43 ${y} Q50 ${y - 1} 57 ${y} Q56 ${y + 10} 50 ${y + 10} Q44 ${y + 10} 43 ${y}Z`, '#d9536a');
+  if (kind === 'o') return el(50, y + 4, 3, 3.6, '#d9536a');
+  return line(`M42 ${y + 1} Q46 ${y + 6} 50 ${y} Q54 ${y + 6} 58 ${y + 1}`);
+}
+const WEAR = {
+  bow: c => `<g transform="translate(70 34) rotate(18)">${p('M0 0 L-13 -8 Q-16 0 -13 8Z', c) + p('M0 0 L13 -8 Q16 0 13 8Z', c) + el(0, 0, 4, 4, c)}</g>`,
+  flower: c => `<g transform="translate(72 36)">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-7" rx="5" ry="6" fill="${c}" stroke="${INK}" stroke-width="2" transform="rotate(${a})"/>`).join('') + el(0, 0, 4, 4, '#ffe07a', `stroke="${INK}" stroke-width="2"`)}</g>`,
+  party: c => `<g transform="translate(50 32) rotate(-8)">${p('M-14 0 L0 -29 L14 0 Q0 6 -14 0Z', c) + line('M-9 -9 L7 -14 M-4 -20 L11 -5', 3, '#fff') + el(0, -29, 5, 5, '#fff')}</g>`,
+  crown: () => p('M31 34 L28 12 L40 22 L50 7 L60 22 L72 12 L69 34 Q50 39 31 34Z', '#ffd046') + el(50, 27, 3.5, 3.5, '#ef5d6c', ''),
+  glasses: () => mir(`<circle cx="35" cy="57" r="11" fill="rgba(255,255,255,.35)" ${S}/>`) + line('M46 56 Q50 53 54 56'),
+  sprout: () => line('M50 30 Q50 22 50 17') + p('M50 18 Q36 20 33 8 Q48 5 50 18Z', '#7cc36a') + p('M50 18 Q64 18 67 6 Q52 4 50 18Z', '#9ad67f'),
+  phones: c => line('M15 56 C12 14 88 14 85 56', 6, c) + mir(`<rect x="7" y="48" width="13" height="22" rx="6" fill="${c}" ${S}/>`),
+  berry: () => `<g transform="translate(50 26)">${p('M-13 -4 Q-14 -14 0 -14 Q14 -14 13 -4 Q9 9 0 10 Q-9 9 -13 -4Z', '#f0596b') + p('M-10 -12 L0 -20 L10 -12 L3 -9 L0 -5 L-3 -9Z', '#7cc36a', `stroke="${INK}" stroke-width="2"`) + el(-5, 1, 1.2, 1.8, '#ffe9a8', '') + el(4, 3, 1.2, 1.8, '#ffe9a8', '') + el(7, -4, 1.2, 1.8, '#ffe9a8', '')}</g>`,
+  scarf: c => p('M22 80 Q50 98 78 80 L80 88 Q50 107 20 88Z', c),
+};
+const ACC = ['#ef6f7f', '#5aa9e6', '#8f7ae0', '#ff9f45', '#3fb8a0'];
+
+export function makePet(r, name = pick(PET_NAMES, r), wear) {
+  return {
+    name, color: pick(PETS[name].c, r), eye: pick(['dot', 'dot', 'big', 'happy', 'wink', 'sleep'], r),
+    mouth: pick(['w', 'w', 'smile', 'open', 'o'], r), wear: wear || pick(['', ...Object.keys(WEAR).filter(k => k !== 'crown')], r), acc: pick(ACC, r),
+  };
+}
+export function drawPet(a, over = {}) {
+  const pet = PETS[a.name], k = { ...a, ...over };
+  const mz = pet.muzzle === false ? '' : mouth(k.mouth, pet.mouth || 0, pet.wide);
+  // 眼鏡會蓋住位置特別的眼睛，青蛙就改戴蝴蝶結
+  const wear = k.wear === 'glasses' && (pet.eyeY || pet.eye) ? 'bow' : k.wear;
+  const head = pet.small ? el(50, 60, 29, 25, k.color) : HEAD(k.color);
+  const cheeks = mir(el(pet.small ? 28 : 24, 67, 4.8, 3.2, '#f58a98', 'opacity=".55"'));
+  return pet.back(k.color) + head + pet.face(k.color) + cheeks + eyes(k.eye, pet) + mz + (wear ? WEAR[wear](k.acc) : '');
+}
+
+export const SCENES = [
+  { name: '草莓牧場', table: '#bd4257', deep: '#9c3548', back: '#f4a3ac', dot: '#fff0ee' },
+  { name: '抹茶森林', table: '#417a4d', deep: '#336343', back: '#a9cf97', dot: '#f7f6da' },
+  { name: '海邊午後', table: '#26789a', deep: '#1f6180', back: '#8fd0dd', dot: '#fff6d6' },
+  { name: '星空露營', table: '#3f4a86', deep: '#2b3362', back: '#8d97d6', dot: '#ffe38a' },
+  { name: '蜜柑黃昏', table: '#b35c1e', deep: '#874213', back: '#f7bd7c', dot: '#fff3dc' },
+  { name: '薄荷雪地', table: '#237a6d', deep: '#16574d', back: '#9adccb', dot: '#ffffff' },
+  { name: '葡萄月夜', table: '#75508f', deep: '#543669', back: '#c3a0d8', dot: '#fbe9ff' },
+];
+
+// 一局一套卡：場景、13 種角色、卡背主角
+export function makeDeck(seed) {
+  const r = rng(seed), names = shuffle(PET_NAMES, r), scene = pick(SCENES, r);
+  const honor = { 8: 'phones', 9: 'flower', 10: 'party', 11: 'bow', 12: 'crown' };
+  const cast = names.slice(0, 13).map((n, i) => makePet(r, n, honor[i]));
+  const memo = {};
+  return { seed, scene, cast, extra: names.slice(13).map(n => makePet(r, n)), pattern: Math.floor(r() * 4), memo };
+}
+const once = (d, key, f) => (d.memo[key] ||= f());
+
+const SUIT = [
+  'M10 1a4.6 4.6 0 0 0-4 6.9A4.6 4.6 0 1 0 9 15.2L7.4 19h5.2L11 15.2a4.6 4.6 0 1 0 3-7.3A4.6 4.6 0 0 0 10 1Z',
+  'M10 .5 18 10l-8 9.5L2 10Z',
+  'M10 18.5C2 12.5.8 9 .8 6.2A4.8 4.8 0 0 1 10 4.4a4.8 4.8 0 0 1 9.2 1.8c0 2.8-1.2 6.3-9.2 12.3Z',
+  'M10 .8C3.5 6.5 1.2 9 1.2 12a4.4 4.4 0 0 0 7.6 3L7.3 19.2h5.4L11.2 15a4.4 4.4 0 0 0 7.6-3c0-3-2.3-5.5-8.8-11.2Z',
+];
+export const SUIT_COLOR = ['#2e8b62', '#e27a1c', '#e0455e', '#37406f'];
+const TINT = ['#e3f3e6', '#ffeeda', '#ffe4e6', '#e6e8f7'];
+export const suitIcon = s => `<svg class="suit" viewBox="0 0 20 20" aria-hidden="true"><path d="${SUIT[s]}" fill="${SUIT_COLOR[s]}"/></svg>`;
+const svg = (inner, cls = '') => `<svg class="face ${cls}" viewBox="0 0 100 144" aria-hidden="true">${inner}</svg>`;
+const txt = (x, y, size, t, f, extra = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${f}" text-anchor="middle" ${extra}>${t}</text>`;
+const RANK = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+
+export function big2Face(d, id) {
+  return once(d, 'b' + id, () => {
+    const r = id >> 2, s = id & 3, col = SUIT_COLOR[s];
+    const corner = txt(15, 27, RANK[r] === '10' ? 23 : 27, RANK[r], col, RANK[r] === '10' ? 'letter-spacing="-2"' : '') + `<g transform="translate(6.5 33) scale(.85)"><path d="${SUIT[s]}" fill="${col}"/></g>`;
+    return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="5" y="58" width="90" height="81" rx="9" fill="${TINT[s]}"/>
+      ${corner}<g transform="translate(63 11) scale(1.45)" opacity=".9"><path d="${SUIT[s]}" fill="${col}"/></g>
+      <g transform="translate(9 53) scale(.82)">${drawPet(d.cast[r])}</g>`);
+  });
+}
+export const UNO_COLOR = ['#e5484f', '#f2b01e', '#3f9f62', '#3a83d3', '#3b3440'];
+const MARK = ['M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', 'M10 2 19 18H1Z', 'M3 3h14v14H3Z', 'M10 1 19 10 10 19 1 10Z'];
+const LABEL = { skip: '⊘', rev: '⇄', '+2': '+2', wild: '', '+4': '+4' };
+const pie = (cx, cy, rx, ry) => [[0, -1, 1, 0, 0], [1, 0, 0, 1, 1], [0, 1, -1, 0, 2], [-1, 0, 0, -1, 3]]
+  .map(([a, b, c, e, i]) => `<path d="M${cx} ${cy} L${cx + a * rx} ${cy + b * ry} A${rx} ${ry} 0 0 1 ${cx + c * rx} ${cy + e * ry}Z" fill="${UNO_COLOR[i]}"/>`).join('');
+const symbol = (v, x, y, k, f) => {
+  const g = s => `<g transform="translate(${x} ${y}) scale(${k})">${s}</g>`;
+  if (v === 'skip') return g(`<circle r="9" fill="none" stroke="${f}" stroke-width="4"/><path d="M-6 6 L6 -6" stroke="${f}" stroke-width="4"/>`);
+  if (v === 'rev') return g(`<path d="M-9 -4 H3 V-9 L11 -2 H-9Z M9 4 H-3 V9 L-11 2 H9Z" fill="${f}"/>`);
+  if (v === 'wild') return g(pie(0, 0, 10, 10));
+  return txt(x, y + (v.length > 1 ? 7 : 9) * k, (v.length > 1 ? 19 : 27) * k, v, f);
+};
+export function unoFace(d, id) {
+  return once(d, 'u' + id, () => {
+    const { c, v } = CARD[id], base = UNO_COLOR[c], num = v.length === 1;
+    const i = num ? +v : { skip: 10, rev: 11, '+2': 12, wild: 0, '+4': 1 }[v];
+    const pet = c === 4 ? d.extra[i] : d.cast[i];
+    const over = v === 'skip' ? { eye: 'sleep' } : v === '+4' ? { eye: 'big', mouth: 'open' } : {};
+    return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="5" y="5" width="90" height="134" rx="8" fill="${base}"/>
+      <g transform="rotate(-16 50 80)">${c === 4 ? pie(50, 80, 41, 49) + '<ellipse cx="50" cy="80" rx="33" ry="40" fill="#fffdfa"/>' : '<ellipse cx="50" cy="80" rx="40" ry="48" fill="#fffdfa"/>'}</g>
+      <g transform="translate(13 40) scale(.74)">${drawPet(pet, over)}</g>
+      ${symbol(v, 21, 22, 1, '#fff')}
+      ${c < 4 ? `<g transform="translate(76 12) scale(.75)" opacity=".9"><path d="${MARK[c]}" fill="#fff"/></g>` : ''}
+      <circle cx="78" cy="120" r="15" fill="${base}" stroke="#fffdfa" stroke-width="4"/>${symbol(v, 78, 120, 0.76, '#fff')}`);
+  });
+}
+export function backFace(d) {
+  return once(d, 'back', () => {
+    const { back, deep, dot } = d.scene, spots = [];
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 6; x++) {
+      const px = 14 + x * 14.4, py = 16 + y * 16;
+      spots.push([
+        `<circle cx="${px}" cy="${py}" r="2.6"/>`, `<path d="M${px - 4} ${py} h8 M${px} ${py - 4} v8" stroke="${dot}" stroke-width="2.4"/>`,
+        `<path d="M${px} ${py - 4} l4 4 l-4 4 l-4 -4Z"/>`, `<path d="M${px - 5} ${py + 2} q5 -7 10 0" fill="none" stroke="${dot}" stroke-width="2.4"/>`][d.pattern]);
+    }
+    return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="5" y="5" width="90" height="134" rx="8" fill="${back}"/><g fill="${dot}" opacity=".75">${spots.join('')}</g>
+      <circle cx="50" cy="72" r="30" fill="#fffdfa" stroke="${deep}" stroke-width="3"/><g transform="translate(25 45) scale(.5)">${drawPet(d.cast[12])}</g>`);
+  });
+}
+export function avatar(seed) {
+  const r = rng(seed), a = makePet(r), bg = pick(['#ffd9d2', '#d6ecd2', '#cfe8f2', '#dcdcf6', '#ffe6b8', '#efd8f2'], r);
+  return `<svg class="av" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="${bg}"/><g transform="translate(12 13) scale(.76)">${drawPet(a)}</g></svg>`;
+}

@@ -1,0 +1,1 @@
+{"name":"play_card","private":true,"type":"module","scripts":{"test":"node --test"}}
