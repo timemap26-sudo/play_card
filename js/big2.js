@@ -64,6 +64,21 @@ export function moves(hand, ctx) {
   return out;
 }
 
+// 手上有哪些牌組，每種只列代表：順子看點數、葫蘆和鐵支看主體，其他牌配最小的。
+// ctx.last 有值時，能壓過桌面的會標 ok 並排在前面
+export function groups(hand, ctx) {
+  const free = { ...ctx, last: null, must: null }, now = new Set(moves(hand, ctx).map(m => m.cards.join())), out = {};
+  const load = cs => cs.reduce((t, c) => t + (c >> 2), 0);
+  for (const m of moves(hand, free)) {
+    const { type, power: p } = m.combo;
+    if (type === 'single') continue;
+    const key = type === 'straight' ? Math.floor(p / 4) : type === 'sflush' ? m.cards.join() : type === 'pair' ? m.cards[0] >> 2 : p;
+    const g = (out[type] ||= new Map()), old = g.get(key), item = { cards: m.cards, combo: m.combo, ok: now.has(m.cards.join()) };
+    if (!old || item.ok > old.ok || (item.ok === old.ok && (load(item.cards) < load(old.cards) || (load(item.cards) === load(old.cards) && p < old.combo.power)))) g.set(key, item);
+  }
+  return ['sflush', 'quad', 'full', 'straight', 'triple', 'pair'].filter(t => out[t]).map(type => ({ type, list: [...out[type].values()].sort((a, b) => b.ok - a.ok || a.combo.power - b.combo.power) }));
+}
+
 export function create(n, { twist = 'none', r = secure } = {}) {
   const deck = shuffle([...Array(52).keys()], r), per = n === 4 ? 13 : n === 3 ? 17 : 13;
   const so = twist === 'suits' ? shuffle([0, 1, 2, 3], r) : [0, 1, 2, 3];

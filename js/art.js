@@ -123,12 +123,13 @@ const txt = (x, y, size, t, f, extra = '') => `<text x="${x}" y="${y}" font-size
 const RANK = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
 
 export function big2Face(d, id) {
+  if (id === 52) return ghostFace(d);
   return once(d, 'b' + id, () => {
     const r = id >> 2, s = id & 3, col = SUIT_COLOR[s];
     const corner = txt(15, 27, RANK[r] === '10' ? 23 : 27, RANK[r], col, RANK[r] === '10' ? 'letter-spacing="-2"' : '') + `<g transform="translate(6.5 33) scale(.85)"><path d="${SUIT[s]}" fill="${col}"/></g>`;
-    return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="5" y="58" width="90" height="81" rx="9" fill="${TINT[s]}"/>
+    return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="4" y="50" width="92" height="90" rx="9" fill="${TINT[s]}"/>
       ${corner}<g transform="translate(63 11) scale(1.45)" opacity=".9"><path d="${SUIT[s]}" fill="${col}"/></g>
-      <g transform="translate(9 53) scale(.82)">${drawPet(d.cast[r])}</g>`);
+      <g transform="translate(2 43) scale(.96)">${drawPet(d.cast[r])}</g>`);
   });
 }
 export const UNO_COLOR = ['#e5484f', '#f2b01e', '#3f9f62', '#3a83d3', '#3b3440'];
@@ -150,8 +151,8 @@ export function unoFace(d, id) {
     const pet = c === 4 ? d.extra[i] : d.cast[i];
     const over = v === 'skip' ? { eye: 'sleep' } : v === '+4' ? { eye: 'big', mouth: 'open' } : {};
     return svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="5" y="5" width="90" height="134" rx="8" fill="${base}"/>
-      <g transform="rotate(-16 50 80)">${c === 4 ? pie(50, 80, 41, 49) + '<ellipse cx="50" cy="80" rx="33" ry="40" fill="#fffdfa"/>' : '<ellipse cx="50" cy="80" rx="40" ry="48" fill="#fffdfa"/>'}</g>
-      <g transform="translate(13 40) scale(.74)">${drawPet(pet, over)}</g>
+      <g transform="rotate(-16 50 80)">${c === 4 ? pie(50, 80, 41, 49) + '<ellipse cx="50" cy="80" rx="33" ry="40" fill="#fffdfa"/>' : '<ellipse cx="50" cy="80" rx="43" ry="51" fill="#fffdfa"/>'}</g>
+      <g transform="translate(6 34) scale(.88)">${drawPet(pet, over)}</g>
       ${symbol(v, 21, 22, 1, '#fff')}
       ${c < 4 ? `<g transform="translate(76 12) scale(.75)" opacity=".9"><path d="${MARK[c]}" fill="#fff"/></g>` : ''}
       <circle cx="78" cy="120" r="15" fill="${base}" stroke="#fffdfa" stroke-width="4"/>${symbol(v, 78, 120, 0.76, '#fff')}`);
@@ -179,7 +180,7 @@ export function avatar(seed) {
 export const GROUP_COLOR = ['#a8744f', '#4fa9c9', '#dd74a8', '#ee8c35', '#dd4650', '#e9ab1c', '#3f9f62'];
 export const EL_COLOR = ['#37874f', '#d2404b', '#a3722b', '#707a8c', '#2766a8']; // 木火土金水
 export const groupColor = b => (b.el != null ? EL_COLOR : GROUP_COLOR)[b.group];
-export const SEAT_COLOR = ['#3b6fd8', '#d93a55', '#23875c', '#8c56c9'];
+export const SEAT_COLOR = ['#3b6fd8', '#d93a55', '#23875c', '#8c56c9', '#b8650f', '#0f8296'];
 const TILE = {
   start: p('M16 50 H62 V28 L90 54 L62 80 V60 H16Z', '#6fc58a'),
   chance: `<circle cx="50" cy="52" r="34" fill="#ffd46b" ${S}/>` + line('M38 42 Q40 29 51 30 Q64 32 61 45 Q58 53 50 56 V62 M50 74 V75', 8),
@@ -200,7 +201,7 @@ const keeper = (d, no) => drawPet([...d.cast, ...d.extra][no]);
 export const tileArt = (d, b, fate) => `<svg viewBox="0 0 100 100" aria-hidden="true">${b.type === 'prop' ? keeper(d, b.no) : (fate && TILE_F[b.type]) || TILE[b.type]}</svg>`;
 export function deedFace(d, b, name) {
   return once(d, `d${b.no}${name}`, () => svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><path d="M5 34 V13 a8 8 0 0 1 8-8 H87 a8 8 0 0 1 8 8 V34Z" fill="${groupColor(b)}"/>
-    ${txt(50, 26, 18, name, '#fff')}<g transform="translate(11 34) scale(.78)">${keeper(d, b.no)}</g>${txt(50, 133, 20, '$' + b.price, INK)}`));
+    ${txt(50, 26, 18, name, '#fff')}<g transform="translate(4 30) scale(.92)">${keeper(d, b.no)}</g>${txt(50, 133, 20, '$' + b.price, INK)}`));
 }
 export function die(n) {
   const at = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }[n];
@@ -208,3 +209,24 @@ export function die(n) {
 }
 // 六爻由下往上畫，動爻用紅色
 export const guaSvg = (lines, moving) => `<svg viewBox="0 0 60 66" aria-hidden="true">${[...lines].map((l, i) => { const y = 57 - i * 10.5, c = moving.includes(i) ? '#d93a55' : INK; return l === '1' ? `<rect x="4" y="${y}" width="52" height="6.5" rx="2" fill="${c}"/>` : `<rect x="4" y="${y}" width="22" height="6.5" rx="2" fill="${c}"/><rect x="34" y="${y}" width="22" height="6.5" rx="2" fill="${c}"/>`; }).join('')}</svg>`;
+
+// ---- 小遊戲 ----
+const GHOST = p('M18 92 V48 C18 14 82 14 82 48 V92 Q74 82 66 92 Q58 100 50 92 Q42 82 34 92 Q26 100 18 92Z', '#fff') + mir(el(37, 48, 6, 8, INK, '') + el(39, 45, 2, 2.6, '#fff', '')) + el(50, 64, 7, 8, '#d9536a') + p('M46 66 Q50 82 55 67Z', '#f58a98') + mir(el(27, 60, 5, 3.4, '#f58a98', 'opacity=".6"')) + mir(p('M20 60 Q6 52 8 42 Q18 44 24 52Z', '#fff'));
+function ghostFace(d) {
+  return once(d, 'ghost', () => svg(`<rect width="100" height="144" rx="11" fill="#fffdfa"/><rect x="4" y="4" width="92" height="136" rx="9" fill="#6b5a9a"/>${txt(17, 30, 24, '鬼', '#fff')}<g transform="translate(2 38) scale(.96)">${GHOST}</g>`));
+}
+export const petArt = (d, i) => `<svg viewBox="0 -4 100 104" aria-hidden="true">${keeper(d, i)}</svg>`;
+export function gameIcon(d, g) {
+  const box = s => `<svg viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;
+  const mini = (s, x, r) => `<g transform="translate(${x} 8) rotate(${r} 25 36) scale(.58)">${s.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>`;
+  switch (g) {
+    case 'big2': return box(mini(big2Face(d, 46), 6, -10) + mini(big2Face(d, 51), 36, 8));
+    case 'uno': return box(mini(unoFace(d, 7), 6, -10) + mini(unoFace(d, 104), 36, 8));
+    case 'rich': return box(p('M12 50 L50 16 L88 50 V88 H12Z', '#ffd46b') + p('M6 52 L50 12 L94 52', 'none') + `<rect x="40" y="60" width="20" height="28" rx="3" fill="#c9713b" ${S}/><circle cx="26" cy="62" r="7" fill="#fff" ${S}/><circle cx="74" cy="62" r="7" fill="#fff" ${S}/>`);
+    case 'fate': return box(TILE_F.start);
+    case 'nine': return box(`<circle cx="50" cy="50" r="42" fill="#e5484f" ${S}/>` + txt(50, 67, 48, '99', '#fff', 'font-weight="900"'));
+    case 'ghost': return box(GHOST);
+    case 'memory': return box(`<rect x="6" y="22" width="42" height="56" rx="8" fill="#8fd0dd" ${S}/><rect x="52" y="22" width="42" height="56" rx="8" fill="#fff" ${S}/>` + txt(27, 62, 34, '?', '#fff', 'font-weight="900"') + `<g transform="translate(54 31) scale(.38)">${drawPet(d.cast[2])}</g>`);
+    default: return box(`<g transform="translate(4 26) rotate(-10 30 30)">${die(5).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g><g transform="translate(40 14) rotate(12 30 30) scale(.95)">${die(1).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>`);
+  }
+}

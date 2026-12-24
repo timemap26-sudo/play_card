@@ -3,7 +3,7 @@ import { shuffle, secure, pick } from './rng.js';
 import * as yi from './yijing.js';
 
 export const TWISTS = [
-  { id: 'none', name: '經典局', desc: '照正常規則來，15 輪後比誰最有錢。' },
+  { id: 'none', name: '經典局', desc: '照正常規則來，12 輪後比誰最有錢。' },
   { id: 'sale', name: '開幕特賣', desc: '這一局買店面、加蓋全部半價。' },
   { id: 'toll', name: '黃金地段', desc: '這一局的過路費變成 1.5 倍。' },
   { id: 'bonus', name: '大紅包', desc: '經過起點領兩倍的錢。' },
@@ -62,8 +62,8 @@ export function create(n, { twist = 'none', r = secure, mode = 'rich' } = {}) {
   const first = Math.floor(r() * n), theme = Math.floor(r() * THEMES.length);
   const s = {
     n, mode, twist, r, theme, shops: mode === 'fate' ? yi.shops(r) : shuffle(THEMES[theme].shops, r), cash: Array(n).fill(1200), pos: Array(n).fill(0), jail: Array(n).fill(false), out: Array(n).fill(false), pass: Array(n).fill(0),
-    owner: Array(SIZE).fill(null), level: Array(SIZE).fill(0), first, turn: first, phase: 'roll', again: false, doubles: 0, round: 1, rounds: twist === 'flash' ? 8 : 15,
-    log: [], over: null, ev: null, evn: 0,
+    owner: Array(SIZE).fill(null), level: Array(SIZE).fill(0), first, turn: first, phase: 'roll', again: false, doubles: 0, round: 1, rounds: twist === 'flash' ? 8 : 12,
+    mark: null, log: [], over: null, ev: null, evn: 0,
   };
   if (mode === 'fate') { s.charts = Array.from({ length: n }, () => yi.chart(r)); s.year0 = Math.floor(r() * 60); }
   if (twist === 'gift') shuffle(boardOf(s).flatMap((b, i) => (b.type === P ? [i] : [])), r).slice(0, n * 2).forEach((i, x) => { s.owner[i] = x % n; });
@@ -91,7 +91,7 @@ function pay(s, from, to, amt) {
 function note(s, seat, txt) {
   const last = s.log.at(-1);
   if (last?.seat === seat && txt.startsWith(last.txt)) s.log.pop(); // 同一件事只留比較完整的那句
-  s.log.push({ seat, txt }); if (s.log.length > 4) s.log.shift();
+  s.log.push({ seat, txt, round: s.round }); if (s.log.length > 70) s.log.shift();
 }
 function walk(s, p, steps, path) {
   const d = Math.sign(steps);
@@ -194,7 +194,23 @@ function finish(s) {
   delta[top] = -delta.reduce((a, b) => a + b, 0);
   s.over = { winner: top, delta: delta.map(d => d || 0), worth: w.map(x => Math.max(0, x)) };
 }
+// 每個動作都附上每個人的金額變化；進入新的一輪時，再附上上一輪的總結
 export function act(s, seat, a) {
+  const before = [...s.cash], n = s.evn, round = s.round;
+  s.mark ||= [...s.cash];
+  const err = move(s, seat, a);
+  if (err || s.evn === n) return err;
+  s.ev.delta = s.cash.map((c, p) => c - before[p]);
+  s.ev.to = s.hit?.k === 'rent' ? s.hit.by : null;
+  s.ev.hold = s.ev.path ? 1500 : s.ev.kind === 'action' ? 800 : 200;
+  if (s.round !== round) {
+    s.ev.recap = { round, delta: s.cash.map((c, p) => c - s.mark[p]) };
+    s.ev.hold += 2800;
+    s.mark = [...s.cash];
+  }
+  return null;
+}
+function move(s, seat, a) {
   if (s.over) return '這局已經結束了';
   if (seat !== s.turn) return '還沒輪到你';
   const i = s.pos[seat], key = a?.k;
