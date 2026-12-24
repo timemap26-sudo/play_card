@@ -278,7 +278,7 @@ dialog > .btn { width: 100%; }
 @media (min-width: 700px) { .pic { width: 74px; height: 74px; } .bub { top: 82px; } .acts .btn.sm { padding: 8px 20px; font-size: 16px; } .fan { --cw: 122px; height: 208px; } }
 @media (max-width: 480px) { .big2 .self.on > div { display: none; } .big2 .acts { flex-wrap: nowrap; } .big2 .acts .btn { padding: 6px 12px; } }
 @media (max-width: 350px) { .big2 .acts .btn { padding: 6px 8px; font-size: 14px; } }
-@media (max-height: 560px) and (orientation: landscape) { #app.table { min-height: 400px; height: auto; min-height: 100dvh; overflow: visible; } .mid { min-height: 150px; } .fan { height: 150px; --cw: 84px; } }
+@media (max-height: 560px) and (orientation: landscape) { .fan { height: 150px; --cw: 84px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; } .intro { animation: fade 2.6s forwards !important; } .clock { animation: none !important; } }
 .board, .tile, .hub { min-height: 0; }
 .hub { overflow: hidden; }
@@ -310,8 +310,6 @@ dialog > .btn { width: 100%; }
 .splash { position: absolute; inset: 0; z-index: 42; display: grid; place-items: center; pointer-events: none; }
 .splash > div { background: var(--dot); color: var(--ink); border: 4px solid var(--ink); border-radius: 28px; padding: 14px 28px; text-align: center; display: flex; flex-direction: column; align-items: center; animation: pop .3s var(--ease); }
 .splash > div > b { font-size: 32px; line-height: 1.3; }
-.splash.mine > div { flex-direction: row; gap: 12px; }
-.splash.mine .av { width: 76px; height: 76px; }
 .recap ul { width: 250px; display: grid; gap: 4px; margin-top: 6px; }
 .recap li { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .recap li span { flex: 1; text-align: left; }
@@ -431,3 +429,76 @@ dialog > .btn { width: 100%; }
 @media (min-width: 700px) and (max-height: 900px) { .hub .cast figure > svg { width: 60px; height: 60px; } .hub .die { width: 40px; } .stage p { font-size: 19px; } .hub { gap: 5px; } }
 .tile span { line-height: 1.15; }
 @media (min-width: 700px) { .foes, .turnrow { max-width: 760px; width: 100%; margin-inline: auto; } .rich .mid { min-height: 0; } .tile span { font-size: 14px; } }
+
+/* 桌上的牌跟著中間區塊的高度縮放，才不會被提示列和按鈕壓住 */
+.big2 .mid > * { --cw: clamp(30px, min(19.5vw, 21cqw, (100cqh - 36px) / 1.44), 128px); }
+.uno .mid > * { --cw: clamp(30px, min(19.5vw, (100cqh - 96px) / 1.44), 128px); }
+.nine .mid > * { --cw: clamp(30px, min(19.5vw, (100cqh - 40px) / 1.44), 128px); }
+@container (max-height: 200px) { .total strong { font-size: clamp(34px, 40cqh, 70px); } .bar99 { height: 8px; } }
+
+/* 矮螢幕（手機瀏覽器的網址列還在時）：上半部縮小，把高度留給牌 */
+@media (max-height: 700px) {
+  #app.table { min-height: 440px; gap: 6px; }
+  .table .foes .pic { width: 42px !important; height: 42px !important; margin: 2px; }
+  .table .foes li { line-height: 1.2; padding-bottom: 2px; }
+  .table .left { height: 26px; min-width: 22px; font-size: 14px; }
+  .turnrow, .turn { min-height: 40px; }
+  .turn .av { width: 30px; height: 30px; }
+  .turn.me > span { font-size: 18px; }
+  .table .micbtn.round { width: 40px; height: 40px; }
+  .mine { min-height: 48px; }
+  .table .self .pic { width: 40px; height: 40px; }
+  .hand { margin-top: 10px; }
+}
+/* 手機橫放：左邊操作、右邊桌面、手牌在最下面 */
+@media (max-height: 500px) and (orientation: landscape) {
+  #app.table { display: grid; min-height: 300px; max-width: none; gap: 4px 12px; grid-template: "bar foes" auto "turn mid" auto "mine mid" minmax(0, 1fr) "groups mid" auto "hand hand" auto / minmax(300px, 40%) minmax(0, 1fr); padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+  .table .bar { grid-area: bar; gap: 5px; min-height: 40px; }
+  .table .bar .icon { width: 38px; height: 38px; }
+  .big2 .self > div { display: none; }
+  .big2 .acts { flex-wrap: nowrap; }
+  .table .acts .btn { padding: 6px 11px; }
+  .table .foes small { white-space: nowrap; }
+  .table .foes { grid-area: foes; max-width: none; }
+  .table .foes li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-content: center; text-align: left; max-width: 150px; }
+  .table .foes .pic { grid-row: 1 / 3; width: 36px !important; height: 36px !important; }
+  .table .foes b { align-self: end; }
+  .table .foes .bub { bottom: 0; }
+  .table .turnrow { grid-area: turn; max-width: none; }
+  .table .mid { grid-area: mid; margin: 0; padding: 6px; border-radius: 18px; }
+  .table .mine { grid-area: mine; min-height: 44px; }
+  .table .groups { grid-area: groups; min-height: 36px; margin: 0; }
+  .table .groups button { min-height: 36px; }
+  .table .hand { grid-area: hand; margin-top: 12px; }
+  .memory, .liar, .rich { grid-template-rows: auto auto auto minmax(0, 1fr) !important; grid-template-areas: "bar mid" "foes mid" "turn mid" "mine mid" !important; }
+}
+/* 桌面特別矮時，抽鬼牌和吹牛骰子再縮一點 */
+@container (max-height: 240px) {
+  .gotcard { --cw: clamp(24px, (100cqh - 90px) / 3.6, 38px); }
+  .backs { --cw: clamp(34px, (100cqh - 90px) / 2.4, 54px); padding: 2px 0; }
+  .bidnow { font-size: 20px; }
+  .bidnow strong { font-size: 38px; }
+  .bidnow .die { width: 36px; }
+  .mydice { padding: 3px 12px 6px; }
+  .mydice > div .die { width: 34px; }
+  .bidder button { width: 40px; height: 40px; }
+  .faces .die { width: 36px; }
+  .mydice small { display: block; line-height: 1.2; }
+}
+/* 最小的舊手機 */
+@media (max-height: 520px) and (orientation: portrait) {
+  #app.table { gap: 4px; padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .table .foes small { display: none; }
+  .table .acts { flex-wrap: nowrap; }
+  .table .acts .btn { padding: 6px 10px; font-size: 14px; }
+  .liar .self > div { display: none; }
+  .table .mid { gap: 4px; padding: 5px 10px; }
+  .hand { margin-top: 6px; }
+}
+/* 大老二在矮螢幕：文字放到牌的旁邊，牌就能大一點 */
+@media (max-height: 620px) and (orientation: portrait) {
+  .big2 .mid { flex-direction: row; }
+  .big2 .mid > * { --cw: clamp(30px, min(13.5cqw, (100cqh - 4px) / 1.44), 80px); }
+  .big2 .mid > p { font-size: 14px; min-width: 0; }
+  .big2 .mid > .free { font-size: 18px; }
+}

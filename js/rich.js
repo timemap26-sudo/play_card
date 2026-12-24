@@ -255,7 +255,7 @@ function move(s, seat, a) {
 }
 export function view(s) {
   const { n, mode, charts, year0, twist, theme, shops, cash, pos, jail, out, pass, owner, level, turn, phase, round, rounds, log, over, ev } = s;
-  return { n, mode, charts, year0, twist, theme, shops, cash, pos, jail, out, pass, owner, level, turn, phase, round, rounds, log, over, ev, counts: cash.map((_, p) => owner.filter(o => o === p).length), hand: [] };
+  return { n, mode, charts, year0, twist, theme, shops, cash, pos, jail, out, pass, owner, level, turn, phase, round, rounds, log, over, ev, again: s.again && s.doubles > 0, counts: cash.map((_, p) => owner.filter(o => o === p).length), hand: [] };
 }
 export function bot(s, seat) {
   const i = s.pos[seat], cash = s.cash[seat];
