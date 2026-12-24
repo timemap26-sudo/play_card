@@ -2,8 +2,10 @@ import { Room, GAMES, EMOTES } from './room.js';
 import * as big2 from './big2.js';
 import * as uno from './uno.js';
 import * as rich from './rich.js';
+import * as yi from './yijing.js';
+import * as voice from './voice.js';
 import * as net from './net.js';
-import { makeDeck, big2Face, unoFace, backFace, avatar, suitIcon, UNO_COLOR, GROUP_COLOR, SEAT_COLOR, tileArt, deedFace, die } from './art.js';
+import { makeDeck, big2Face, unoFace, backFace, avatar, suitIcon, UNO_COLOR, EL_COLOR, guaSvg, groupColor, SEAT_COLOR, tileArt, deedFace, die } from './art.js';
 import { newSeed } from './rng.js';
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -18,10 +20,12 @@ const token = (() => {
   const mk = () => [...crypto.getRandomValues(new Uint32Array(4))].map(x => x.toString(36)).join('');
   try { return sessionStorage.token ||= mk(); } catch { return mk(); }
 })();
-const GAME_NAME = { big2: '大老二', uno: 'UNO', rich: '大富翁' };
+const GAME_NAME = { big2: '大老二', uno: 'UNO', rich: '大富翁', fate: '命理大富翁' };
+const isRich = () => G.game === 'rich' || G.game === 'fate', B = () => rich.BOARDS[G.game];
 const me = { name: store.get('name', ''), av: store.get('av', newSeed()), token };
 store.set('av', me.av);
-let game = GAMES[store.get('game')] ? store.get('game') : 'big2', sound = store.get('sound', true);
+let game = GAMES[store.get('game')] ? store.get('game') : 'big2', sound = store.get('sound', true), talk = store.get('talk', false);
+voice.setVoice(talk);
 let room = null, link = null, server = null, G = null, deck = null, sel = new Set(), hint = { key: '', i: 0 }, sortBy = 'rank', bubbles = {}, busy = false;
 
 // ---------- 小工具 ----------
@@ -42,6 +46,7 @@ const SFX = {
   play: () => beep([[520, 0, 0.08], [700, 0.05, 0.1]]), pass: () => beep([[260, 0, 0.12]]), draw: () => beep([[380, 0, 0.07]]),
   turn: () => beep([[660, 0], [880, 0.1]]), bomb: () => beep([[180, 0, 0.2], [240, 0.08, 0.2], [620, 0.16, 0.25]], 'square', 0.05), action: () => beep([[440, 0], [560, 0.07], [740, 0.14]]),
   uno: () => beep([[700, 0], [700, 0.12], [1040, 0.24, 0.25]]), caught: () => beep([[400, 0], [300, 0.12], [200, 0.24, 0.2]]),
+  birthday: () => beep([[392, 0, .2], [392, .25, .15], [440, .45, .35], [392, .85, .35], [523, 1.25, .35], [494, 1.65, .6], [392, 2.4, .2], [392, 2.65, .15], [440, 2.85, .35], [392, 3.25, .35], [587, 3.65, .35], [523, 4.05, .7]]),
   win: () => beep([[523, 0], [659, 0.12], [784, 0.24], [1046, 0.36, 0.4]]), lose: () => beep([[392, 0], [330, 0.16], [262, 0.32, 0.3]]),
 };
 function toast(m, bad) {
@@ -65,15 +70,17 @@ function paint(d) {
 const BACK = '<svg class="ic" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>';
 const icons = {
   sound: () => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/>${sound ? '<path d="M17 9q2 3 0 6M19.5 6.5q4 5.5 0 11"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`,
+  talk: () => `<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-5 4v-4H4Z"/>${talk ? '<path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/>' : '<path d="M9 8l6 5M15 8l-6 5"/>'}</svg>`,
   help: '<svg class="ic" viewBox="0 0 24 24"><path d="M8.5 9a3.5 3.5 0 1 1 5 3.200c-1 .6-1.500 1.200-1.500 2.300M12 18.5v.2"/></svg>',
   die: '<svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>',
 };
-const topBtns = () => `<button class="icon" data-a="help" aria-label="規則說明">${icons.help}</button><button class="icon" data-a="sound" aria-label="音效開關" aria-pressed="${sound}">${icons.sound()}</button>`;
+const topBtns = () => `<button class="icon" data-a="help" aria-label="規則說明">${icons.help}</button><button class="icon" data-a="talk" aria-label="對手語音開關" aria-pressed="${talk}">${icons.talk()}</button><button class="icon" data-a="sound" aria-label="音效開關" aria-pressed="${sound}">${icons.sound()}</button>`;
 
 // ---------- 首頁 ----------
 let homeDeck;
 function heroFan() {
-  if (game === 'rich') return [3, 7, 13, 11, 5].map((no, i) => { const b = rich.BOARD.find(t => t.no === no); return `<div class="card" style="--i:${i - 2}">${deedFace(homeDeck, b, rich.THEMES[homeDeck.seed % 4].shops[no])}</div>`; }).join('');
+  if (game === 'fate') return [1, 4, 7, 10, 13].map((no, i) => { const b = rich.BOARDS.fate.find(t => t.no === no); return `<div class="card" style="--i:${i - 2}">${deedFace(homeDeck, b, ['竹林', '燈籠鋪', '土地廟', '銅錢莊', '龍宮'][i])}</div>`; }).join('');
+  if (game === 'rich') return [3, 7, 13, 11, 5].map((no, i) => { const b = rich.BOARDS.rich.find(t => t.no === no); return `<div class="card" style="--i:${i - 2}">${deedFace(homeDeck, b, rich.THEMES[homeDeck.seed % 4].shops[no])}</div>`; }).join('');
   const ids = game === 'big2' ? [8 * 4 + 1, 10 * 4 + 2, 12 * 4 + 3, 11 * 4, 9 * 4 + 1] : [uno.CARD.findIndex(c => c.c === 0 && c.v === '7'), uno.CARD.findIndex(c => c.c === 1 && c.v === 'skip'), 104, uno.CARD.findIndex(c => c.c === 2 && c.v === '3'), uno.CARD.findIndex(c => c.c === 3 && c.v === 'rev')];
   return ids.map((id, i) => `<div class="card" style="--i:${i - 2}">${game === 'big2' ? big2Face(homeDeck, id) : unoFace(homeDeck, id)}</div>`).join('');
 }
@@ -135,6 +142,7 @@ function urlFor(code) { const u = new URL(location.href); if (code) u.searchPara
 const clearUrl = () => history.replaceState(null, '', urlFor(null));
 function leave() {
   document.body.classList.remove('retry');
+  voice.hush();
   link?.close(); room?.destroy();
   if (server) { const s = server; setTimeout(() => s.close(), 300); }
   if (dlg.open) dlg.close();
@@ -145,9 +153,11 @@ const act = a => (room ? room.act(0, a) : link?.send({ t: 'act', a }));
 
 // ---------- 收訊息 ----------
 function onMsg(m) {
-  if (m.t === 'closed') { link?.close(); clearUrl(); home(); toast('房主關閉了房間', true); } else if (m.t === 'toast') toast(m.m);
+  if (m.t === 'closed') { voice.hush(); link?.close(); clearUrl(); home(); toast('房主關閉了房間', true); } else if (m.t === 'toast') toast(m.m);
   else if (m.t === 'err') { toast(m.m, true); app.querySelector('.hand')?.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 160 }); }
-  else if (m.t === 'emote') { if (G?.t === 'game') bubble(m.seat, EMOTES[m.i], 'talk'); }
+  else if (m.t === 'emote') { if (G?.t === 'game') chat(m.seat, EMOTES[m.i]); }
+  else if (m.t === 'say') { if (G?.t === 'game') chat(m.seat, m.txt); }
+  else if (m.t === 'party') party(m.wait);
   else if (m.t === 'lobby') { G = m; lobby(); }
   else if (m.t === 'game') table(m);
 }
@@ -189,22 +199,22 @@ function table(m) {
     paint(deck);
     sel = new Set(); bubbles = {};
     if (dlg.open) dlg.close();
-    app.className = 'table ' + G.game;
+    app.className = 'table ' + (isRich() ? 'rich ' : '') + G.game;
     app.innerHTML = `
       <header class="bar"><button class="icon" data-a="ask" aria-label="離開牌局">${BACK}</button>
         <button class="chip" data-a="help"><b>${twistOf().name}</b>${twistHtml()}</button><span class="grow"></span>${topBtns()}</header>
-      <ul class="foes"></ul><section class="mid" aria-live="polite"></section>
+      <ul class="foes"></ul><div class="turn" role="status"></div><section class="mid" aria-live="polite"></section>
       <section class="mine"><div class="self"></div><div class="acts"></div></section><section class="hand" aria-label="你的手牌"></section><div class="over"></div>`;
     if (!s.over) {
       const d = document.createElement('div');
       d.className = 'intro';
-      d.innerHTML = `<div><small>第 ${G.round} 局 ${deck.scene.name}</small><strong>${twistOf().name}</strong>${twistHtml()}<p>${twistOf().desc}</p></div>`;
+      d.innerHTML = `<div><small>第 ${G.round} 局 ${deck.scene.name}</small><strong>${twistOf().name}</strong>${twistHtml()}<p>${twistOf().desc}</p>${s.charts ? `<p>你的日主 <b>${dayName(s.charts[G.me])}</b>，喜用 ${elChip(s.charts[G.me].like)}</p>` : ''}</div>`;
       app.append(d);
       setTimeout(() => d.remove(), 2600);
       SFX.action();
     }
   }
-  if (G.game === 'rich') return richTable(fresh, old);
+  if (isRich()) return richTable(fresh, old);
   sel = new Set([...sel].filter(c => s.hand.includes(c)));
   if (s.ev && (fresh ? false : s.ev.n !== old.st.ev?.n)) {
     if (s.ev.txt) bubble(s.ev.seat, s.ev.txt, s.ev.kind);
@@ -218,11 +228,27 @@ function showOver(fresh) {
   if (G.st.over && !$('.over').innerHTML) setTimeout(result, fresh ? 0 : 1300, G.seed);
   else if (G.st.over) $('.over .btns') && ($('.over .btns').innerHTML = overBtns());
 }
+function chat(seat, txt) {
+  bubble(seat, txt, 'talk');
+  if (seat !== G.me) voice.speak(txt, G.seats[seat].av);
+}
+function party(wait) {
+  const seed = G?.seed;
+  setTimeout(() => { if (G?.seed !== seed || !$('.mid')) return; SFX.birthday(); confetti($('.mid')); }, wait);
+}
+function confetti(el) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div');
+  box.className = 'confbox';
+  box.innerHTML = Array.from({ length: 36 }, (_, i) => `<i class="conf" style="left:${Math.random() * 100}%;background:${UNO_COLOR[i % 4]};animation-delay:${Math.random() * 0.9}s;--r:${Math.random() * 900 - 450}deg"></i>`).join('');
+  el.append(box);
+  setTimeout(() => box.remove(), 4000);
+}
 function bubble(seat, txt, kind = '') {
   const id = Symbol();
   bubbles[seat] = { txt, kind, id };
   drawBubbles();
-  setTimeout(() => { if (bubbles[seat]?.id === id) { delete bubbles[seat]; drawBubbles(); } }, 2300);
+  setTimeout(() => { if (bubbles[seat]?.id === id) { delete bubbles[seat]; drawBubbles(); } }, kind === 'talk' ? 3200 : 2300);
 }
 function drawBubbles() {
   app.querySelectorAll('[data-seat]').forEach(el => {
@@ -236,7 +262,7 @@ function drawBubbles() {
 const clock = i => (G.until && G.st.turn === i && !G.st.over ? `<span class="clock" style="animation-duration:${G.total}ms;animation-delay:${G.until - performance.now() - G.total}ms"></span>` : '');
 function seatHtml(i) {
   const p = G.seats[i], s = G.st, n = s.counts[i];
-  const on = s.turn === i && !s.over, out = s.passed?.[i] || s.out?.[i], money = G.game === 'rich';
+  const on = s.turn === i && !s.over, out = s.passed?.[i] || s.out?.[i], money = isRich();
   return `<li data-seat="${i}" class="${on ? 'on' : ''} ${out ? 'out' : ''}" style="--p:${SEAT_COLOR[i]}"><div class="pic">${avatar(p.av)}${clock(i)}<span class="left ${n === 1 && !money ? 'one' : ''}" aria-label="${money ? `${n} 間店` : `剩 ${n} 張`}">${n}</span></div>
     <b>${esc(p.name)}</b><small>${money ? (out ? '破產' : `$${s.cash[i]}${p.off ? '（代打）' : ''}`) : p.off ? '代打中' : out ? 'PASS' : p.score + ' 分'}</small></li>`;
 }
@@ -248,24 +274,37 @@ function draw(moved) {
   self.dataset.seat = G.me;
   self.style.setProperty('--p', SEAT_COLOR[G.me]);
   self.className = 'self' + (mine ? ' on' : '');
-  self.innerHTML = `<button class="pic" data-a="emote" aria-label="送出表情訊息">${avatar(my.av)}${clock(G.me)}</button><div><b>${esc(my.name)}</b><small>${G.game === 'rich' ? (s.out[G.me] ? '破產了' : `<strong>$${s.cash[G.me]}</strong> ${s.counts[G.me]} 間店`) : s.passed?.[G.me] ? 'PASS，等下一輪' : my.score + ' 分'}</small></div>`;
+  self.innerHTML = `<button class="pic" data-a="emote" aria-label="送出表情訊息">${avatar(my.av)}${clock(G.me)}</button><div><b>${esc(my.name)}</b><small>${isRich() ? (s.out[G.me] ? '破產了' : `<strong>$${s.cash[G.me]}</strong> ${s.counts[G.me]} 間店`) : s.passed?.[G.me] ? 'PASS，等下一輪' : my.score + ' 分'}</small></div>`;
   drawBubbles();
-  if (G.game === 'rich') { midRich(); richActs(mine); return; }
+  turnBar(mine);
+  if (isRich()) { midRich(); richActs(mine); return; }
   G.game === 'big2' ? midBig2(moved) : midUno(moved);
   acts(mine);
   hand(mine);
 }
+// 回合提示列：現在輪到誰、在做什麼
+function turnBar(mine) {
+  const s = G.st, el = $('.turn'), p = G.seats[s.turn];
+  const doing = isRich() ? { buy: '考慮買店', up: '考慮加蓋', jail: '等著出來' }[s.phase] || '要擲骰子' : '出牌中';
+  const todo = isRich() ? { buy: '要買這間店嗎？', up: '要加蓋嗎？', jail: '要付錢出來嗎？' }[s.phase] || '輪到你擲骰子！' : G.game === 'uno' && s.pending ? `輪到你！接招或吃 ${s.pending} 張` : '輪到你出牌！';
+  const key = s.over ? '' : `${s.turn}|${mine ? todo : p.name + doing}`;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.className = 'turn' + (mine ? ' me' : '');
+  el.innerHTML = s.over ? '' : `<span>${avatar(p.av)}${mine ? `<b>${todo}</b>` : `輪到 <b>${esc(p.name)}</b> ${doing}<i></i><i></i><i></i>`}</span>`;
+}
+const who = seat => `<span class="who-played">${avatar(G.seats[seat].av)}<b>${seat === G.me ? '你' : esc(G.seats[seat].name)}</b>`;
 const from = seat => (seat === G.me ? 'me' : 'foe');
 function midBig2(moved) {
   const s = G.st, l = s.last;
-  $('.mid').innerHTML = l ? `<div class="pile ${moved && s.ev.seat === l.seat && s.ev.kind !== 'pass' ? 'pop ' + from(l.seat) : ''}">${l.cards.map(c => `<div class="card" role="img" aria-label="${label(c)}">${face(c)}</div>`).join('')}</div><p>${esc(G.seats[l.seat].name)}：${big2.TYPE_NAME[l.combo.type]}</p>`
+  $('.mid').innerHTML = l ? `<div class="pile ${moved && s.ev.seat === l.seat && s.ev.kind !== 'pass' ? 'pop ' + from(l.seat) : ''}">${l.cards.map(c => `<div class="card" role="img" aria-label="${label(c)}">${face(c)}</div>`).join('')}</div><p>${who(l.seat)} 出了${big2.TYPE_NAME[l.combo.type]}</span></p>`
     : `<p class="free">${s.over ? '' : s.turn === G.me ? (s.must != null ? `你先出，要包含${label(s.must)}` : '輪到你自由出牌') : `${esc(G.seats[s.turn].name)} 自由出牌`}</p>`;
 }
 function midUno(moved) {
   const s = G.st, mine = s.turn === G.me && !s.over, can = mine && s.drawn == null;
   $('.mid').innerHTML = `<div class="decks"><button class="deck ${can && !s.hand.some(c => uno.playable(c, s)) ? 'go' : ''}" data-a="draw" ${can ? '' : 'disabled'} aria-label="抽牌，牌堆剩 ${s.deck} 張"><div class="card">${backFace(deck)}</div><span>${s.pending ? `吃 ${s.pending} 張` : '抽牌'}</span></button>
     <div class="top ${moved && ['play', 'action'].includes(s.ev.kind) ? 'pop ' + from(s.ev.seat) : ''}" style="--c:${UNO_COLOR[s.color]}"><div class="card" role="img" aria-label="${label(s.top)}">${face(s.top)}</div></div></div>
-    <p class="now"><i style="background:${UNO_COLOR[s.color]}"></i>現在是${uno.COLORS[s.color]}<svg class="dir ${s.dir < 0 ? 'rev' : ''}" viewBox="0 0 24 24" role="img" aria-label="${s.dir > 0 ? '往右輪' : '往左輪'}"><path d="M4 12h15M13 6l6 6-6 6"/></svg></p>`;
+    ${s.by != null ? `<p>${who(s.by)} 出的</span></p>` : ''}<p class="now"><i style="background:${UNO_COLOR[s.color]}"></i>現在是${uno.COLORS[s.color]}<svg class="dir ${s.dir < 0 ? 'rev' : ''}" viewBox="0 0 24 24" role="img" aria-label="${s.dir > 0 ? '往右輪' : '往左輪'}"><path d="M4 12h15M13 6l6 6-6 6"/></svg></p>`;
 }
 function acts(mine) {
   const s = G.st, el = $('.acts');
@@ -327,16 +366,16 @@ function result(seed) {
   $('.over').innerHTML = `<div class="sheet"><h2>${win ? '你贏了！' : `${esc(G.seats[w].name)} 獲勝`}</h2>
     <ul>${rows.map(({ p, i, d }) => `<li class="${i === w ? 'win' : ''}">${avatar(p.av)}<div class="info"><b>${esc(p.name)}${i === G.me ? '（你）' : ''}</b><div class="rest">${s.over.worth ? `<small>${s.out[i] ? '破產' : `總資產 $${s.over.worth[i]}，${s.counts[i]} 間店`}</small>` : s.hands[i].slice(0, 24).map(c => `<div class="card">${face(c)}</div>`).join('') || '<small>全部出完</small>'}</div></div>
       <div class="pts"><b class="${d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</b><small>共 ${p.score}</small></div></li>`).join('')}</ul><div class="btns">${overBtns()}</div></div>`;
-  if (win && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    $('.over').insertAdjacentHTML('afterbegin', Array.from({ length: 36 }, (_, i) => `<i class="conf" style="left:${Math.random() * 100}%;background:${UNO_COLOR[i % 4]};animation-delay:${Math.random() * 0.9}s;--r:${Math.random() * 900 - 450}deg"></i>`).join(''));
-  }
+  if (win) confetti($('.over'));
 }
 
 // ---------- 大富翁 ----------
 let walking = 0;
 const spot = i => (i <= 6 ? [i, 0] : i <= 12 ? [6, i - 6] : i <= 18 ? [18 - i, 6] : [0, 24 - i]);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const shopName = i => G.st.shops[rich.BOARD[i].no];
+const dayName = c => yi.STEMS[c.pillars[2][0]] + yi.ELEMENTS[c.day];
+const elChip = (e, t = '') => `<b class="el" style="background:${EL_COLOR[e]}">${yi.ELEMENTS[e]}${t}</b>`;
+const shopName = i => G.st.shops[B()[i].no];
 async function richTable(fresh, old) {
   if (fresh) { walking = 0; $('.mid').innerHTML = ''; }
   const s = G.st, ev = s.ev, isNew = !fresh && ev && ev.n !== old.st.ev?.n;
@@ -373,8 +412,8 @@ function place(seat, i) {
 function midRich() {
   const s = G.st;
   if (!$('.board')) {
-    $('.mid').innerHTML = `<div class="board">${rich.BOARD.map((b, i) => { const [x, y] = spot(i); return `<button class="tile ${b.type}" data-a="tile" data-v="${i}" style="grid-area:${y + 1}/${x + 1};${b.type === 'prop' ? `--g:${GROUP_COLOR[b.group]}` : ''}">${tileArt(deck, b)}<span>${b.type === 'prop' ? shopName(i) : rich.LABEL[b.type]}</span><i></i></button>`; }).join('')}
-      <div class="hub"><small></small><div class="dice">${(s.ev?.dice || [3, 5]).map(die).join('')}</div><ul></ul></div>
+    $('.mid').innerHTML = `<div class="board">${B().map((b, i) => { const [x, y] = spot(i); return `<button class="tile ${b.type}" data-a="tile" data-v="${i}" style="grid-area:${y + 1}/${x + 1};${b.type === 'prop' ? `--g:${groupColor(b)}` : ''}">${tileArt(deck, b, G.game === 'fate')}<span>${b.type === 'prop' ? shopName(i) : rich.LABELS[G.game][b.type]}</span><i></i>${b.el != null ? `<em>${yi.ELEMENTS[b.el]}</em>` : ''}</button>`; }).join('')}
+      <div class="hub"><small></small><div class="dice">${(s.ev?.dice || [3, 5]).map(die).join('')}</div><ul></ul>${s.charts ? '<button class="btn sm" data-a="chart">看命盤</button>' : ''}</div>
       ${G.seats.map((p, i) => `<div class="token" data-p="${i}" style="--p:${SEAT_COLOR[i]}"></div>`).join('')}</div>`;
   }
   G.seats.forEach((p, i) => {
@@ -389,22 +428,30 @@ function midRich() {
     el.classList.toggle('owned', o != null);
     el.style.setProperty('--p', o != null ? SEAT_COLOR[o] : 'transparent');
     $('i', el).textContent = '▲'.repeat(s.level[i]);
-    if (rich.BOARD[i].type === 'prop') el.setAttribute('aria-label', `${shopName(i)}，${o != null ? `${G.seats[o].name}的店，過路費 $${rich.rent(i, s)}` : `售價 $${rich.price(i, s.twist)}`}`);
+    if (B()[i].type === 'prop') el.setAttribute('aria-label', `${shopName(i)}，${o != null ? `${G.seats[o].name}的店，過路費 $${rich.rent(i, s)}` : `售價 $${rich.price(i, s, G.me)}`}`);
   });
-  $('.hub small').textContent = `${rich.THEMES[s.theme].name}　第 ${s.round} / ${s.rounds} 輪`;
+  const small = $('.hub small'), rd = `第 ${s.round} / ${s.rounds} 輪`;
+  if (s.charts) small.innerHTML = `${rd}　${yi.gz(rich.liuNian(s))}年 ${elChip(rich.inSeason(s), '當令')}`; else small.textContent = `${rich.THEMES[s.theme].name}　${rd}`;
+  const g = s.ev?.gua;
+  if (g && !s.over) { const h = yi.HEX[g.use]; $('.dice').innerHTML = `<div class="gua">${guaSvg(yi.HEX[g.from].lines, g.moving)}<div><strong>${h.full}</strong><span>${h.text}</span>${g.moving.length ? `<small>${g.moving.length} 個動爻，變${yi.HEX[g.to].name}${g.use !== g.from ? '（看變卦）' : ''}</small>` : '<small>沒有動爻</small>'}</div></div>`; }
   $('.hub ul').innerHTML = s.log.slice(-3).map(l => `<li><b style="color:${SEAT_COLOR[l.seat]}">${esc(G.seats[l.seat].name)}</b> ${esc(l.txt)}</li>`).join('');
+}
+function charts() {
+  const s = G.st, y = yi.gz(rich.liuNian(s));
+  openDlg(`<h2>大家的命盤</h2><p class="tw">今年 ${y}，${elChip(rich.inSeason(s))} 當令，這種店過路費 1.5 倍。</p>${G.seats.map((p, i) => { const c = s.charts[i]; return `<section class="chart">${avatar(p.av)}<div><b>${esc(p.name)}</b><small>屬${yi.ZODIAC[c.pillars[0][1]]}，日主${dayName(c)}${rich.clash(s, i) ? '，今年沖太歲' : ''}</small><div class="els">${c.count.map((n, e) => `<span>${elChip(e)}${n}</span>`).join('')}</div><small>喜用 ${elChip(c.like)} 買店八折</small></div>
+    <table><tr>${['年', '月', '日', '時'].map(t => `<th>${t}</th>`).join('')}</tr><tr>${c.pillars.map(q => `<td>${yi.STEMS[q[0]]}</td>`).join('')}</tr><tr>${c.pillars.map(q => `<td>${yi.BRANCHES[q[1]]}</td>`).join('')}</tr></table></section>`; }).join('')}<p class="note">命盤每局隨機抽，喜用是遊戲用的簡化算法，純娛樂。</p><button class="btn main" data-v="ok">關閉</button>`);
 }
 function richActs(mine) {
   const s = G.st, i = s.pos[G.me], me$ = s.cash[G.me];
   const two = (yes, no, k1 = 'yes', k2 = 'no', ok = true) => `<button class="btn sm" data-a="rich" data-v="${k2}">${no}</button><button class="btn sm main" data-a="rich" data-v="${k1}" ${ok ? '' : 'disabled'}>${yes}</button>`;
-  $('.acts').innerHTML = !mine ? '' : s.phase === 'buy' ? two(`買${shopName(i)} $${rich.price(i, s.twist)}`, '不買') : s.phase === 'up' ? two(`加蓋 $${rich.upCost(i, s.twist)}`, '先不要')
+  $('.acts').innerHTML = !mine ? '' : s.phase === 'buy' ? two(`買${shopName(i)} $${rich.price(i, s, G.me)}`, '不買') : s.phase === 'up' ? two(`加蓋 $${rich.upCost(i, s)}`, '先不要')
     : s.phase === 'jail' ? two(`付 $${rich.BAIL} 出來`, '休息一次', 'bail', 'rest', me$ >= rich.BAIL) : `<button class="btn sm main" data-a="rich" data-v="roll">${s.ev?.seat === G.me && s.ev.dice && s.ev.dice[0] === s.ev.dice[1] ? '同點，再擲一次' : '擲骰子'}</button>`;
 }
 function tileInfo(i) {
-  const b = rich.BOARD[i], s = G.st;
-  if (b.type !== 'prop') return openDlg(`<h2>${rich.LABEL[b.type]}</h2><p>${{ start: `經過就領 $${s.twist === 'bonus' ? 400 : 200}。`, chance: '抽一張機會卡，好壞看運氣。', jail: `路過沒事；被抓進來要付 $${rich.BAIL} 或休息一次。`, tax: `付 $${rich.TAX}。`, park: '什麼事都不會發生，曬太陽。', gojail: '直接被抓進禁閉室。', gift: '抽中 $50 到 $250。' }[b.type]}</p><button class="btn main" data-v="ok">知道了</button>`);
-  const at = lv => rich.rent(i, { ...s, level: s.level.map((l, k) => (k === i ? lv : l)) }), o = s.owner[i];
-  openDlg(`<div class="deed"><div class="card">${deedFace(deck, b, shopName(i))}</div><div><h2>${shopName(i)}</h2><p>${o != null ? `${esc(G.seats[o].name)}的店` : '還沒有人買'}</p><p>售價 $${rich.price(i, s.twist)}，加蓋 $${rich.upCost(i, s.twist)}</p><ul>${[0, 1, 2, 3].map(l => `<li class="${o != null && s.level[i] === l ? 'cur' : ''}"><span>${l ? `加蓋 ${l} 層` : '空店面'}</span><b>$${at(l)}</b></li>`).join('')}</ul></div></div><button class="btn main" data-v="ok">關閉</button>`);
+  const b = B()[i], s = G.st;
+  if (b.type !== 'prop') return openDlg(`<h2>${rich.LABELS[G.game][b.type]}</h2><p>${{ start: `經過就領 $${s.twist === 'bonus' ? 400 : 200}。`, chance: G.game === 'fate' ? '擲三枚銅錢六次，得一卦，照卦走。' : '抽一張機會卡，好壞看運氣。', jail: `路過沒事；被抓進來要付 $${rich.BAIL} 或休息一次。`, tax: `付 $${rich.TAX}。`, park: G.game === 'fate' ? '福德正神賜福，領 $80。' : '什麼事都不會發生，曬太陽。', gojail: G.game === 'fate' ? '直接去閉關。' : '直接被抓進禁閉室。', gift: '抽中 $50 到 $250。' }[b.type]}</p><button class="btn main" data-v="ok">知道了</button>`);
+  const o = s.owner[i], at = lv => rich.rent(i, { ...s, level: s.level.map((l, k) => (k === i ? lv : l)) }, o === G.me ? null : G.me), om = rich.omens(i, s, o === G.me ? null : G.me);
+  openDlg(`<div class="deed"><div class="card">${deedFace(deck, b, shopName(i))}</div><div><h2>${shopName(i)}</h2><p>${o != null ? `${esc(G.seats[o].name)}的店` : '還沒有人買'}</p><p>售價 $${rich.price(i, s, G.me)}，加蓋 $${rich.upCost(i, s)}</p>${b.el != null ? `<p>${elChip(b.el)} ${s.charts[G.me].like === b.el ? '你的喜用，八折。' : ''}${om.length ? `對你：${om.map(x => x.t).join('、')}` : ''}</p>` : ''}<ul>${[0, 1, 2, 3].map(l => `<li class="${o != null && s.level[i] === l ? 'cur' : ''}"><span>${l ? `加蓋 ${l} 層` : '空店面'}</span><b>$${at(l)}</b></li>`).join('')}</ul></div></div><button class="btn main" data-v="ok">關閉</button>`);
 }
 
 // ---------- 操作 ----------
@@ -429,7 +476,12 @@ function doHint() {
 const refresh = () => { const mine = G.st.turn === G.me && !G.st.over; acts(mine); hand(mine); };
 function rules() {
   const g = G?.game || game, tw = G?.t === 'game' ? twistOf() : null;
-  const body = g === 'rich' ? `<p>輪流擲骰子、買店面、收過路費。時間到時總資產最多，或撐到最後沒破產的人贏。</p><ul>
+  const body = g === 'fate' ? `<p>玩法和大富翁一樣：擲骰、買店、收過路費。多了八字、流年和易經卜卦。</p><ul>
+    <li><b>命盤</b>：每局隨機抽一組八字。日主是你的五行，喜用是命中最少的五行，買喜用的店打八折。</li>
+    <li><b>相生相剋</b>：付過路費時，店的五行生你的日主就減半，剋你就 1.5 倍。<br>相生：木→火→土→金→水→木。相剋：木→土→水→火→金→木。</li>
+    <li><b>流年</b>：每一輪換一年，天干的五行當令，那種店過路費 1.5 倍。</li><li><b>卜卦</b>：擲三枚銅錢六次，得六十四卦之一。動爻不到四個看本卦，四個以上看變卦。</li>
+    <li><b>同五行三間</b>都是你的，沒加蓋時過路費加倍。加蓋最多三層。</li><li><b>其他格</b>：太極經過領 $200，福德宮領 $80，點燈付 $${rich.TAX}，犯太歲去閉關；付 $${rich.BAIL} 出來或休息一次。</li>
+    <li><b>同點</b>再擲一次，連三次去閉關。付不出錢會自動變賣，再不夠就破產。</li><li><b>算分</b>：和第一名的總資產每差 $100 扣 1 分。</li><li>純屬娛樂，不是真的算命。</li></ul>` : g === 'rich' ? `<p>輪流擲骰子、買店面、收過路費。時間到時總資產最多，或撐到最後沒破產的人贏。</p><ul>
     <li><b>店面</b>：走到沒人的店可以買；再走到自己的店可以加蓋，最多三層，過路費越來越貴。</li><li><b>同色一組</b>：同色兩間都是你的，沒加蓋時過路費也加倍。</li><li><b>起點</b>：經過就領 $200。</li>
     <li><b>同點</b>：兩顆骰子一樣可以再擲一次，連三次就進禁閉室。</li><li><b>禁閉室</b>：付 $${rich.BAIL} 馬上出來，或休息一次。</li><li><b>機會、抽獎</b>：看運氣。<b>繳稅</b>：付 $${rich.TAX}。</li>
     <li><b>付不出錢</b>：自動半價變賣加蓋和店面，還是不夠就破產出局。</li><li><b>算分</b>：和第一名的總資產每差 $100 扣 1 分，扣的分都給第一名。</li><li>點棋盤上的店可以看價錢。</li></ul>` : g === 'big2' ? `<p>最先把手牌出完的人贏。拿到最小那張牌的人先出，第一手要包含它。</p><ul>
@@ -451,6 +503,13 @@ async function share() {
 }
 const A = {
   help: rules,
+  talk() {
+    if (!voice.supported()) return toast('這個瀏覽器沒有語音功能', true);
+    talk = !talk; store.set('talk', talk); voice.setVoice(talk);
+    app.querySelectorAll('[data-a=talk]').forEach(b => { b.innerHTML = icons.talk(); b.setAttribute('aria-pressed', talk); });
+    if (talk && voice.missing()) toast('這台裝置沒有中文語音，對白只會顯示文字', true); else toast(talk ? '對手語音打開了' : '對手語音關掉了');
+    voice.speak('準備好被我嗆了嗎？', me.av);
+  },
   sound() { sound = !sound; store.set('sound', sound); app.querySelectorAll('[data-a=sound]').forEach(b => { b.innerHTML = icons.sound(); b.setAttribute('aria-pressed', sound); }); SFX.play(); },
   reroll() { homeDeck = makeDeck(newSeed()); paint(homeDeck); $('.fan').innerHTML = heroFan(); SFX.draw(); },
   av() { me.av = newSeed(); store.set('av', me.av); $('.avbtn .av').outerHTML = avatar(me.av); SFX.draw(); },
@@ -465,9 +524,9 @@ const A = {
   start: () => room?.start(),
   tolobby: () => room?.lobby(),
   ask() { openDlg(`<h2>離開這一局？</h2><p>${room && G.code ? '你是房主，離開後房間會關閉，大家的牌局也會結束。' : G.code ? '電腦會接手你的牌。' : '這一局不會保留。'}</p><div class="two"><button class="btn" data-v="">繼續玩</button><button class="btn main" data-v="1">離開</button></div>`, v => v && leave()); },
-  emote() { openDlg(`<h2>說點什麼</h2><div class="emotes">${EMOTES.map((e, i) => `<button class="btn" data-v="${i}">${e}</button>`).join('')}</div>`, v => (room ? room.emote(0, +v) : link?.send({ t: 'emote', i: +v }))); },
+  emote() { openDlg(`<h2>嗆一下、說點什麼</h2><div class="emotes">${EMOTES.map((e, i) => `<button class="btn" data-v="${i}">${e}</button>`).join('')}</div>`, v => (room ? room.emote(0, +v) : link?.send({ t: 'emote', i: +v }))); },
   sort() { sortBy = sortBy === 'rank' ? 'suit' : 'rank'; refresh(); },
-  hint: doHint,
+  hint: doHint, chart: charts,
   rich: k => { $('.acts').innerHTML = ''; act({ k }); },
   tile: v => tileInfo(+v),
   pass: () => { sel.clear(); act({ k: 'pass' }); },
@@ -486,7 +545,8 @@ app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b && !b.disabled && !busy) A[b.dataset.a]?.(b.dataset.v, b);
 });
+addEventListener('pointerdown', voice.unlock);
 let rz;
-addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (G?.t === 'game' && G.game !== 'rich') refresh(); }); });
+addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (G?.t === 'game' && !isRich()) refresh(); }); });
 addEventListener('beforeunload', e => { if (room?.code && room.seats.some(s => s.conn)) e.preventDefault(); });
 home();
